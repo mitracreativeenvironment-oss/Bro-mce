@@ -17,7 +17,7 @@ use wry::{
     Rect, WebViewBuilder,
 };
 
-const CHROME_HEIGHT: f64 = 88.0;
+const CHROME_HEIGHT: f64 = 89.0;
 
 #[derive(Debug)]
 enum UserEvent {
@@ -160,7 +160,28 @@ fn main() -> wry::Result<()> {
     let mut engine = WebView2Adapter::default();
     let mut tabs = TabManager::default();
     let mut tab_views: HashMap<u64, ViewId> = HashMap::new();
+    let mut active_tab_id: Option<u64> = None;
     let mut showing_dashboard = true;
+    let mut overlay_open = false;
+
+    let sync_layout = |window: &tao::window::Window,
+                       chrome: &wry::WebView,
+                       engine: &WebView2Adapter,
+                       tab_views: &HashMap<u64, ViewId>,
+                       active_tab_id: Option<u64>,
+                       showing_dashboard: bool,
+                       overlay_open: bool| {
+        let s = window.scale_factor();
+        let sz = window.inner_size();
+        let expand_chrome = showing_dashboard || overlay_open;
+        let _ = chrome.set_bounds(chrome_rect(sz, s, expand_chrome));
+        let c_rect = content_rect(sz, s);
+        for (&tid, &vid) in tab_views {
+            let _ = engine.set_bounds(vid, c_rect);
+            let visible = !expand_chrome && active_tab_id == Some(tid);
+            let _ = engine.set_visible(vid, visible);
+        }
+    };
 
     event_loop.run(move |event, _, control_flow| {
         *control_flow = ControlFlow::Wait;
@@ -173,15 +194,18 @@ fn main() -> wry::Result<()> {
                 *control_flow = ControlFlow::Exit;
             }
             Event::WindowEvent {
-                event: WindowEvent::Resized(new_size),
+                event: WindowEvent::Resized(_),
                 ..
             } => {
-                let s = window.scale_factor();
-                let _ = chrome.set_bounds(chrome_rect(new_size, s, showing_dashboard));
-                let c_rect = content_rect(new_size, s);
-                for &vid in tab_views.values() {
-                    let _ = engine.set_bounds(vid, c_rect);
-                }
+                sync_layout(
+                    &window,
+                    &chrome,
+                    &engine,
+                    &tab_views,
+                    active_tab_id,
+                    showing_dashboard,
+                    overlay_open,
+                );
             }
             Event::UserEvent(UserEvent::Ipc(raw)) => {
                 // Strict IPC validation (`ADR-005`)
@@ -199,17 +223,45 @@ fn main() -> wry::Result<()> {
                                 content_rect(sz, s),
                             ) {
                                 tab_views.insert(tid, vid);
+                                active_tab_id = Some(tid);
                                 showing_dashboard = false;
-                                let _ = chrome.set_bounds(chrome_rect(sz, s, false));
+                                sync_layout(
+                                    &window,
+                                    &chrome,
+                                    &engine,
+                                    &tab_views,
+                                    active_tab_id,
+                                    showing_dashboard,
+                                    overlay_open,
+                                );
                             }
                         }
                         IpcCommand::BrowserNavigate { tab_id, url } => {
-                            if let Some(&vid) = tab_views.get(&tab_id) {
+                            if url == "rpb://dashboard" {
+                                active_tab_id = Some(tab_id);
+                                showing_dashboard = true;
+                                sync_layout(
+                                    &window,
+                                    &chrome,
+                                    &engine,
+                                    &tab_views,
+                                    active_tab_id,
+                                    showing_dashboard,
+                                    overlay_open,
+                                );
+                            } else if let Some(&vid) = tab_views.get(&tab_id) {
                                 if engine.navigate(vid, &url).is_ok() {
+                                    active_tab_id = Some(tab_id);
                                     showing_dashboard = false;
-                                    let s = window.scale_factor();
-                                    let sz = window.inner_size();
-                                    let _ = chrome.set_bounds(chrome_rect(sz, s, false));
+                                    sync_layout(
+                                        &window,
+                                        &chrome,
+                                        &engine,
+                                        &tab_views,
+                                        active_tab_id,
+                                        showing_dashboard,
+                                        overlay_open,
+                                    );
                                 }
                             } else {
                                 let s = window.scale_factor();
@@ -221,22 +273,63 @@ fn main() -> wry::Result<()> {
                                     content_rect(sz, s),
                                 ) {
                                     tab_views.insert(tab_id, vid);
+                                    active_tab_id = Some(tab_id);
                                     showing_dashboard = false;
-                                    let _ = chrome.set_bounds(chrome_rect(sz, s, false));
+                                    sync_layout(
+                                        &window,
+                                        &chrome,
+                                        &engine,
+                                        &tab_views,
+                                        active_tab_id,
+                                        showing_dashboard,
+                                        overlay_open,
+                                    );
                                 }
                             }
+                        }
+                        IpcCommand::BrowserSwitchTab { tab_id } => {
+                            active_tab_id = Some(tab_id);
+                            showing_dashboard = !tab_views.contains_key(&tab_id);
+                            sync_layout(
+                                &window,
+                                &chrome,
+                                &engine,
+                                &tab_views,
+                                active_tab_id,
+                                showing_dashboard,
+                                overlay_open,
+                            );
+                        }
+                        IpcCommand::UiSetOverlay { open } => {
+                            overlay_open = open;
+                            sync_layout(
+                                &window,
+                                &chrome,
+                                &engine,
+                                &tab_views,
+                                active_tab_id,
+                                showing_dashboard,
+                                overlay_open,
+                            );
                         }
                         IpcCommand::BrowserCloseTab { tab_id } => {
                             tabs.close_tab(tab_id);
                             if let Some(vid) = tab_views.remove(&tab_id) {
                                 let _ = engine.close_view(vid);
                             }
-                            if tab_views.is_empty() {
-                                showing_dashboard = true;
-                                let s = window.scale_factor();
-                                let sz = window.inner_size();
-                                let _ = chrome.set_bounds(chrome_rect(sz, s, true));
+                            if active_tab_id == Some(tab_id) {
+                                active_tab_id = tab_views.keys().next().copied();
                             }
+                            showing_dashboard = tab_views.is_empty();
+                            sync_layout(
+                                &window,
+                                &chrome,
+                                &engine,
+                                &tab_views,
+                                active_tab_id,
+                                showing_dashboard,
+                                overlay_open,
+                            );
                         }
                         IpcCommand::BrowserReload { tab_id } => {
                             if let Some(&vid) = tab_views.get(&tab_id) {

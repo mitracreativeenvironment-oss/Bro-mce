@@ -60,6 +60,11 @@ export function App() {
   const activeProfile =
     PROFILES.find((p) => p.id === profileId) ?? PROFILES[0];
 
+  // Sync overlay state with Rust host so WebView2 content never occludes Ctrl+K modal.
+  useEffect(() => {
+    sendIpc({ command: "ui.set_overlay", payload: { open: commandOpen } });
+  }, [commandOpen]);
+
   useEffect(() => {
     const onOnline = () => setOffline(false);
     const onOffline = () => setOffline(true);
@@ -78,8 +83,9 @@ export function App() {
     setOmnibox(url);
     if (url === "rpb://dashboard") {
       setSection("dashboard");
+      sendIpc({ command: "browser.switch_tab", payload: { tab_id: id } });
     } else {
-      sendIpc({ command: "browser.new_tab", payload: { url } });
+      sendIpc({ command: "browser.navigate", payload: { tab_id: id, url } });
     }
   };
 
@@ -124,6 +130,10 @@ export function App() {
     );
     if (url === "rpb://dashboard") {
       setSection("dashboard");
+      sendIpc({
+        command: "browser.navigate",
+        payload: { tab_id: activeTabId, url },
+      });
     } else {
       sendIpc({
         command: "browser.navigate",
@@ -197,6 +207,13 @@ export function App() {
               onClick={() => {
                 setActiveTabId(tab.id);
                 setOmnibox(tab.url);
+                if (tab.url === "rpb://dashboard") {
+                  setSection("dashboard");
+                }
+                sendIpc({
+                  command: "browser.switch_tab",
+                  payload: { tab_id: tab.id },
+                });
               }}
               className={`group flex max-w-[200px] cursor-pointer items-center gap-2 rounded-t-md px-3 py-1.5 text-xs ${
                 active

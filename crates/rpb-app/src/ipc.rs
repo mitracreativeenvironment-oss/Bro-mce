@@ -14,6 +14,10 @@ pub enum IpcCommand {
     BrowserCloseTab { tab_id: u64 },
     #[serde(rename = "browser.reload")]
     BrowserReload { tab_id: u64 },
+    #[serde(rename = "browser.switch_tab")]
+    BrowserSwitchTab { tab_id: u64 },
+    #[serde(rename = "ui.set_overlay")]
+    UiSetOverlay { open: bool },
     #[serde(rename = "storage.add_bookmark")]
     StorageAddBookmark {
         profile_id: String,

@@ -3,6 +3,8 @@ export type IpcCommand =
   | { command: "browser.new_tab"; payload: { url?: string } }
   | { command: "browser.close_tab"; payload: { tab_id: number } }
   | { command: "browser.reload"; payload: { tab_id: number } }
+  | { command: "browser.switch_tab"; payload: { tab_id: number } }
+  | { command: "ui.set_overlay"; payload: { open: boolean } }
   | {
       command: "storage.add_bookmark";
       payload: { profile_id: string; title: string; url: string };
