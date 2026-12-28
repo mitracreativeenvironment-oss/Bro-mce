@@ -4,6 +4,8 @@ members = [
     "crates/rpb-core",
     "crates/rpb-storage",
     "crates/rpb-engine",
+    "crates/rpb-security",
+    "crates/rpb-ai",
     "crates/rpb-app",
     "poc/poc-01-shell",
     "poc/poc-02-multitab",

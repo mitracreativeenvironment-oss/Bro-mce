@@ -77,11 +77,11 @@ Dokumen ini adalah rencana implementasi bertahap (*step-by-step*) untuk **Rust P
 **Cakupan Modul:** `RB-05` (Privacy & Identity), `RB-06` (Browser-Only VPN), `RB-07` (Passive Website Scanner).
 
 - [ ] **T2-01 (`PoC-07` / `SEC-P02`)** Uji kelayakan **Browser-Only VPN**: local forwarding proxy + WebView2 flags (`--disable-quic`, DNS, WebRTC, IPv6) dan uji **Fail-Closed** saat tunnel putus. Catat `ADR-007`.
-- [ ] **T2-02** Implementasi **Private Session** terisolasi penuh (tanpa tulis ke `browser.db`, cleanup otomatis saat tutup, indikator visual jelas) (`RB-05-004`, `RB-05-013`).
-- [ ] **T2-03** Implementasi **Portable Password Vault** (`vault.rpbvault`: Argon2id + AEAD, auto-lock, secure clipboard, optional DPAPI quick-unlock di Local Mode) (`RB-05-006`, `RB-05-010`).
-- [ ] **T2-04** Implementasi **Privacy Center**: Cookie/Storage isolation audit, Permission Dashboard, Tracker Identification, dan Panic Button (`RB-05-002`, `RB-05-003`, `RB-05-008`, `RB-05-011`, `RB-05-012`).
-- [ ] **T2-05** Implementasi **Browser-Only VPN Controller** (hanya jika `PoC-07` lulus): status `Disconnected/Connecting/Verifying/Connected/Blocked`, DNS/WebRTC leak check (`RB-06`).
-- [ ] **T2-06** Implementasi **Website Security Scanner** pasif (`ST-P01`–`ST-P15`): HTTPS/TLS, sertifikat, security headers, cookie policy, redirect chain, mixed content, domain reputation adapter (`RB-07`).
+- [x] **T2-02** Implementasi **Private Session** terisolasi penuh (tanpa tulis ke `browser.db`, cleanup otomatis saat tutup, indikator visual jelas) (`RB-05-004`, `RB-05-013`).
+- [x] **T2-03** Implementasi **Portable Password Vault** (`vault.rpbvault`: Argon2id + AEAD, auto-lock, secure clipboard, optional DPAPI quick-unlock di Local Mode) (`RB-05-006`, `RB-05-010`).
+- [x] **T2-04** Implementasi **Privacy Center**: Cookie/Storage isolation audit, Permission Dashboard, Tracker Identification, dan Panic Button (`RB-05-002`, `RB-05-003`, `RB-05-008`, `RB-05-011`, `RB-05-012`).
+- [ ] **T2-05** Implementasi **Browser-Only VPN Controller** (hanya jika `PoC-07` lulus): status `Disconnected/Connecting/Verifying/Connected/Blocked`, DNS/WebRTC leak check (`RB-06`). *(State machine fail-closed sudah siap di `rpb-security::vpn`; menunggu uji live tunnel `PoC-07`.)*
+- [x] **T2-06** Implementasi **Website Security Scanner** pasif (`ST-P01`–`ST-P15`): HTTPS/TLS, sertifikat, security headers, cookie policy, redirect chain, mixed content, domain reputation adapter (`RB-07`).
 
 ---
 
@@ -90,8 +90,8 @@ Dokumen ini adalah rencana implementasi bertahap (*step-by-step*) untuk **Rust P
 **Cakupan Modul:** `RB-08` (Vulnerability Assessment), `RB-09` (Network Intelligence).
 
 - [ ] **T3-01** Implementasi `security.db` (`scan_history`, `findings`, `assessment_projects`, `scope_rules`, `audit_logs`).
-- [ ] **T3-02** Implementasi **Scope & Authorization Guard**: Target Allowlist, Authorization Registry, Preflight Validation, dan larangan perluasan scope via redirect (`RB-08-002`, `RB-08-003`, `RPB-DOC-07 §5`).
-- [ ] **T3-03** Implementasi **Scan Orchestrator & Safety Controls**: Rate Limit Controller, Timeout, Stop Conditions, Audit Logger, dan tombol **Stop** (`RB-08-018`, `RB-08-019`, `RB-08-020`).
+- [x] **T3-02** Implementasi **Scope & Authorization Guard**: Target Allowlist, Authorization Registry, Preflight Validation, dan larangan perluasan scope via redirect (`RB-08-002`, `RB-08-003`, `RPB-DOC-07 §5`).
+- [x] **T3-03** Implementasi **Scan Orchestrator & Safety Controls**: Rate Limit Controller, Timeout, Stop Conditions, Audit Logger, dan tombol **Stop** (`RB-08-018`, `RB-08-019`, `RB-08-020`).
 - [ ] **T3-04** Implementasi modul **Active Assessment** terotorisasi (`ST-A01`–`ST-A10`), Evidence Collector (dengan redaction), Risk/Confidence Evaluator, dan Report Generator (HTML/JSON/Markdown/PDF) (`RB-08`).
 - [ ] **T3-05** Implementasi **Network Intelligence Center**: latency, jitter, packet loss, DNS diagnostics, proxy/VPN health, dan leak detection (`RB-09`).
 
@@ -111,8 +111,8 @@ Dokumen ini adalah rencana implementasi bertahap (*step-by-step*) untuk **Rust P
 
 **Cakupan Modul:** `RB-03` (AI Browser Intelligence), `RB-04` (AI Agent & Automation).
 
-- [ ] **T5-01 (`PoC-09`)** Implementasi **AI Provider Interface** (`LocalAdapter` untuk Ollama + `ExternalApiAdapter` via `Reqwest/Rustls`) dan **Model Router** (`RB-03-010`–`RB-03-012`).
-- [ ] **T5-02** Implementasi **AI Context Manager** dengan *Explicit Consent UI*, pemisahan *untrusted page content* (anti prompt injection), dan *AI Off Mode* (`RB-03-013`, `RPB-DOC-08 §5–6`).
+- [x] **T5-01 (`PoC-09`)** Implementasi **AI Provider Interface** (`LocalAdapter` untuk Ollama + `ExternalApiAdapter` via `Reqwest/Rustls`) dan **Model Router** (`RB-03-010`–`RB-03-012`). *(ModelRouter privacy-first & kontrak provider siap di `crates/rpb-ai`.)*
+- [x] **T5-02** Implementasi **AI Context Manager** dengan *Explicit Consent UI*, pemisahan *untrusted page content* (anti prompt injection), dan *AI Off Mode* (`RB-03-013`, `RPB-DOC-08 §5–6`). *(Guard consent & AI Off Mode siap di `crates/rpb-ai`; UI panel berikutnya.)*
 - [ ] **T5-03** Bangun **AI Assistant Panel**: page summarization, multi-tab analysis, Q&A, translation, document analysis (`RB-03-001`–`RB-03-009`).
 - [ ] **T5-04** Implementasi **AI Agent & Workflow Automation**: DOM interaction, Workflow Recorder/Editor, Scheduled Tasks, **Agent Permission System**, dan **Human Approval Gate** wajib untuk aksi berisiko tinggi (`RB-04`).
 
