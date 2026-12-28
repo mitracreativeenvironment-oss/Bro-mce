@@ -26,8 +26,10 @@ import { CommandCenter, type CommandItem } from "./components/CommandCenter";
 import { StateView } from "./components/StateView";
 import {
   sendIpc,
+  type BookmarkRecord,
   type BrowserProfile,
   type BrowserTab,
+  type HistoryRecord,
 } from "./types/ipc";
 
 type Section = "dashboard" | "bookmarks" | "history" | "downloads" | "settings";
@@ -56,9 +58,28 @@ export function App() {
   const [profileId, setProfileId] = useState("default");
   const [commandOpen, setCommandOpen] = useState(false);
   const [offline, setOffline] = useState(!navigator.onLine);
+  const [bookmarks, setBookmarks] = useState<BookmarkRecord[]>([]);
+  const [history, setHistory] = useState<HistoryRecord[]>([]);
 
   const activeProfile =
     PROFILES.find((p) => p.id === profileId) ?? PROFILES[0];
+
+  useEffect(() => {
+    window.__rpbOnBookmarks = (items) => setBookmarks(items);
+    window.__rpbOnHistory = (items) => setHistory(items);
+    return () => {
+      delete window.__rpbOnBookmarks;
+      delete window.__rpbOnHistory;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (section === "bookmarks") {
+      sendIpc({ command: "storage.list_bookmarks", payload: { profile_id: profileId } });
+    } else if (section === "history") {
+      sendIpc({ command: "storage.list_history", payload: { profile_id: profileId } });
+    }
+  }, [section, profileId]);
 
   // Sync overlay state with Rust host so WebView2 content never occludes Ctrl+K modal.
   useEffect(() => {
@@ -266,6 +287,12 @@ export function App() {
         <button
           type="button"
           aria-label="Back"
+          onClick={() =>
+            sendIpc({
+              command: "browser.go_back",
+              payload: { tab_id: activeTabId },
+            })
+          }
           className="rounded p-1.5 text-[var(--rpb-fg-muted)] hover:bg-[var(--rpb-surface-elevated)]"
         >
           <ArrowLeft className="h-4 w-4" />
@@ -273,6 +300,12 @@ export function App() {
         <button
           type="button"
           aria-label="Forward"
+          onClick={() =>
+            sendIpc({
+              command: "browser.go_forward",
+              payload: { tab_id: activeTabId },
+            })
+          }
           className="rounded p-1.5 text-[var(--rpb-fg-muted)] hover:bg-[var(--rpb-surface-elevated)]"
         >
           <ArrowRight className="h-4 w-4" />
@@ -316,6 +349,25 @@ export function App() {
             placeholder="Enter URL or search..."
             className="w-full bg-transparent text-xs text-[var(--rpb-fg)] outline-none placeholder:text-[var(--rpb-fg-muted)]"
           />
+          <button
+            type="button"
+            aria-label="Bookmark current page"
+            onClick={() => {
+              if (!omnibox.startsWith("rpb://") && !activeProfile.isPrivate) {
+                sendIpc({
+                  command: "storage.add_bookmark",
+                  payload: {
+                    profile_id: profileId,
+                    title: omnibox.replace(/^https?:\/\//, ""),
+                    url: omnibox,
+                  },
+                });
+              }
+            }}
+            className="rounded p-0.5 text-[var(--rpb-fg-muted)] hover:text-[var(--rpb-accent)]"
+          >
+            <Bookmark className="h-3.5 w-3.5" />
+          </button>
         </form>
 
         {/* Command Center */}
@@ -452,32 +504,68 @@ export function App() {
           )}
 
           {section === "bookmarks" && (
-            <div className="mx-auto max-w-3xl">
-              <StateView
-                state="empty"
-                title="No Bookmarks Yet"
-                description="Save pages from the Omnibox or press Ctrl+K to add bookmarks stored locally in SQLite (browser.db)."
-                actionLabel="Back to Dashboard"
-                onAction={() => setSection("dashboard")}
-              />
+            <div className="mx-auto max-w-3xl space-y-3">
+              <h2 className="text-lg font-semibold">Bookmarks</h2>
+              {bookmarks.length === 0 ? (
+                <StateView
+                  state="empty"
+                  title="No Bookmarks Yet"
+                  description="Click the bookmark icon in the Omnibox to save pages locally in SQLite (browser.db)."
+                  actionLabel="Back to Dashboard"
+                  onAction={() => setSection("dashboard")}
+                />
+              ) : (
+                <div className="space-y-2">
+                  {bookmarks.map((b) => (
+                    <button
+                      key={b.id}
+                      type="button"
+                      onClick={() => openNewTab(b.url, b.title)}
+                      className="flex w-full items-center justify-between rounded-[var(--rpb-radius-sm)] border border-[var(--rpb-border-strong)] bg-[var(--rpb-surface)] px-4 py-2.5 text-left text-xs hover:border-[var(--rpb-accent)]"
+                    >
+                      <span className="font-medium">{b.title}</span>
+                      <span className="truncate font-mono text-[10px] text-[var(--rpb-fg-muted)]">
+                        {b.url}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
           )}
 
           {section === "history" && (
-            <div className="mx-auto max-w-3xl">
-              <StateView
-                state={activeProfile.isPrivate ? "empty" : "empty"}
-                title={
-                  activeProfile.isPrivate
-                    ? "Private Session History Disabled"
-                    : "No Browsing History"
-                }
-                description={
-                  activeProfile.isPrivate
-                    ? "Private sessions never write browsing history to browser.db."
-                    : "Visited sites for this profile will appear here."
-                }
-              />
+            <div className="mx-auto max-w-3xl space-y-3">
+              <h2 className="text-lg font-semibold">History</h2>
+              {activeProfile.isPrivate ? (
+                <StateView
+                  state="empty"
+                  title="Private Session History Disabled"
+                  description="Private sessions never write browsing history to browser.db."
+                />
+              ) : history.length === 0 ? (
+                <StateView
+                  state="empty"
+                  title="No Browsing History"
+                  description="Visited sites for this profile will appear here."
+                />
+              ) : (
+                <div className="space-y-2">
+                  {history.map((h) => (
+                    <button
+                      key={h.id}
+                      type="button"
+                      onClick={() => openNewTab(h.url, h.title)}
+                      className="flex w-full items-center justify-between rounded-[var(--rpb-radius-sm)] border border-[var(--rpb-border-strong)] bg-[var(--rpb-surface)] px-4 py-2.5 text-left text-xs hover:border-[var(--rpb-accent)]"
+                    >
+                      <span className="truncate font-medium">{h.url}</span>
+                      <span className="ml-4 shrink-0 font-mono text-[10px] text-[var(--rpb-fg-muted)]">
+                        {h.visit_count}x
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
           )}
 

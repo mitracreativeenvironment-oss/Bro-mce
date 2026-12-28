@@ -14,6 +14,10 @@ pub enum IpcCommand {
     BrowserCloseTab { tab_id: u64 },
     #[serde(rename = "browser.reload")]
     BrowserReload { tab_id: u64 },
+    #[serde(rename = "browser.go_back")]
+    BrowserGoBack { tab_id: u64 },
+    #[serde(rename = "browser.go_forward")]
+    BrowserGoForward { tab_id: u64 },
     #[serde(rename = "browser.switch_tab")]
     BrowserSwitchTab { tab_id: u64 },
     #[serde(rename = "ui.set_overlay")]
@@ -26,6 +30,8 @@ pub enum IpcCommand {
     },
     #[serde(rename = "storage.list_bookmarks")]
     StorageListBookmarks { profile_id: String },
+    #[serde(rename = "storage.list_history")]
+    StorageListHistory { profile_id: String },
     #[serde(rename = "system.ping")]
     SystemPing,
 }

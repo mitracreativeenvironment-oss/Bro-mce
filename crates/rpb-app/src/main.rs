@@ -251,6 +251,7 @@ fn main() -> wry::Result<()> {
                                 );
                             } else if let Some(&vid) = tab_views.get(&tab_id) {
                                 if engine.navigate(vid, &url).is_ok() {
+                                    let _ = storage.record_history("default", &url, &url);
                                     active_tab_id = Some(tab_id);
                                     showing_dashboard = false;
                                     sync_layout(
@@ -272,6 +273,7 @@ fn main() -> wry::Result<()> {
                                     &url,
                                     content_rect(sz, s),
                                 ) {
+                                    let _ = storage.record_history("default", &url, &url);
                                     tab_views.insert(tab_id, vid);
                                     active_tab_id = Some(tab_id);
                                     showing_dashboard = false;
@@ -285,6 +287,16 @@ fn main() -> wry::Result<()> {
                                         overlay_open,
                                     );
                                 }
+                            }
+                        }
+                        IpcCommand::BrowserGoBack { tab_id } => {
+                            if let Some(&vid) = tab_views.get(&tab_id) {
+                                let _ = engine.go_back(vid);
+                            }
+                        }
+                        IpcCommand::BrowserGoForward { tab_id } => {
+                            if let Some(&vid) = tab_views.get(&tab_id) {
+                                let _ = engine.go_forward(vid);
                             }
                         }
                         IpcCommand::BrowserSwitchTab { tab_id } => {
@@ -341,10 +353,41 @@ fn main() -> wry::Result<()> {
                             title,
                             url,
                         } => {
-                            let _ = storage.add_bookmark(&profile_id, &title, &url);
+                            if profile_id != "private" {
+                                let _ = storage.create_profile(&profile_id, &profile_id, false);
+                                let _ = storage.add_bookmark(&profile_id, &title, &url);
+                                if let Ok(list) = storage.list_bookmarks(&profile_id) {
+                                    if let Ok(json) = serde_json::to_string(&list) {
+                                        let _ = chrome.evaluate_script(&format!(
+                                            "window.__rpbOnBookmarks && window.__rpbOnBookmarks({json});"
+                                        ));
+                                    }
+                                }
+                            }
                         }
                         IpcCommand::StorageListBookmarks { profile_id } => {
-                            let _ = storage.list_bookmarks(&profile_id);
+                            if profile_id != "private" {
+                                let _ = storage.create_profile(&profile_id, &profile_id, false);
+                                if let Ok(list) = storage.list_bookmarks(&profile_id) {
+                                    if let Ok(json) = serde_json::to_string(&list) {
+                                        let _ = chrome.evaluate_script(&format!(
+                                            "window.__rpbOnBookmarks && window.__rpbOnBookmarks({json});"
+                                        ));
+                                    }
+                                }
+                            }
+                        }
+                        IpcCommand::StorageListHistory { profile_id } => {
+                            if profile_id != "private" {
+                                let _ = storage.create_profile(&profile_id, &profile_id, false);
+                                if let Ok(list) = storage.list_history(&profile_id, 100) {
+                                    if let Ok(json) = serde_json::to_string(&list) {
+                                        let _ = chrome.evaluate_script(&format!(
+                                            "window.__rpbOnHistory && window.__rpbOnHistory({json});"
+                                        ));
+                                    }
+                                }
+                            }
                         }
                         IpcCommand::SystemPing => {
                             println!("[IPC] system.ping ok");
