@@ -1,0 +1,30 @@
+# Rust & Cargo
+/target/
+**/*.rs.bk
+*.pdb
+
+# Node / Frontend
+node_modules/
+frontend/dist/
+frontend/.vite/
+npm-debug.log*
+
+# Portable Runtime, User Data & Secrets (NEVER commit)
+/data/
+/backups/
+/runtime/
+/plugins/
+*.rpbvault
+*.rpbbackup
+*.db
+*.db-wal
+*.db-shm
+.env
+.env.*
+
+# OS & Editor
+.DS_Store
+Thumbs.db
+desktop.ini
+*.log
+
