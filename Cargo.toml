@@ -1,0 +1,18 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/rpb-core",
+    "crates/rpb-storage",
+    "crates/rpb-engine",
+    "crates/rpb-app",
+    "poc/poc-01-shell",
+    "poc/poc-02-multitab",
+    "poc/poc-04-profile",
+    "poc/poc-06-storage",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+

@@ -1,0 +1,434 @@
+use rpb_core::AppPaths;
+use rusqlite::{params, Connection};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
+use std::path::Path;
+use thiserror::Error;
+
+#[derive(Debug, Error)]
+pub enum StorageError {
+    #[error("SQLite error: {0}")]
+    Sqlite(#[from] rusqlite::Error),
+    #[error("Database integrity check failed: {0}")]
+    Integrity(String),
+    #[error("IO error: {0}")]
+    Io(#[from] std::io::Error),
+    #[error("Serialization error: {0}")]
+    Serde(#[from] serde_json::Error),
+    #[error("Backup verification failed: {0}")]
+    BackupInvalid(String),
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ProfileRecord {
+    pub id: String,
+    pub name: String,
+    pub is_default: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct BookmarkRecord {
+    pub id: i64,
+    pub profile_id: String,
+    pub title: String,
+    pub url: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct HistoryRecord {
+    pub id: i64,
+    pub profile_id: String,
+    pub url: String,
+    pub title: String,
+    pub visit_count: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct SessionTabRecord {
+    pub url: String,
+    pub title: String,
+    pub position: i64,
+    pub is_pinned: bool,
+    pub is_suspended: bool,
+}
+
+pub struct StorageManager {
+    pub system_conn: Connection,
+    pub browser_conn: Connection,
+}
+
+impl StorageManager {
+    pub fn open(paths: &AppPaths) -> Result<Self, StorageError> {
+        paths
+            .ensure_dirs()
+            .map_err(|e| StorageError::Integrity(e.to_string()))?;
+        let system_conn = open_sqlite(&paths.database_dir.join("system.db"))?;
+        let browser_conn = open_sqlite(&paths.database_dir.join("browser.db"))?;
+
+        init_system_schema(&system_conn)?;
+        init_browser_schema(&browser_conn)?;
+
+        Ok(Self {
+            system_conn,
+            browser_conn,
+        })
+    }
+
+    pub fn create_profile(&self, id: &str, name: &str, is_default: bool) -> Result<(), StorageError> {
+        self.browser_conn.execute(
+            "INSERT OR IGNORE INTO profiles (id, name, is_default, created_at) VALUES (?1, ?2, ?3, datetime('now'))",
+            params![id, name, is_default as i32],
+        )?;
+        Ok(())
+    }
+
+    pub fn add_bookmark(&self, profile_id: &str, title: &str, url: &str) -> Result<i64, StorageError> {
+        self.browser_conn.execute(
+            "INSERT INTO bookmarks (profile_id, title, url, created_at) VALUES (?1, ?2, ?3, datetime('now'))",
+            params![profile_id, title, url],
+        )?;
+        Ok(self.browser_conn.last_insert_rowid())
+    }
+
+    pub fn list_bookmarks(&self, profile_id: &str) -> Result<Vec<BookmarkRecord>, StorageError> {
+        let mut stmt = self.browser_conn.prepare(
+            "SELECT id, profile_id, title, url FROM bookmarks WHERE profile_id = ?1 ORDER BY id DESC",
+        )?;
+        let rows = stmt.query_map(params![profile_id], |row| {
+            Ok(BookmarkRecord {
+                id: row.get(0)?,
+                profile_id: row.get(1)?,
+                title: row.get(2)?,
+                url: row.get(3)?,
+            })
+        })?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
+    }
+
+    pub fn record_history(&self, profile_id: &str, url: &str, title: &str) -> Result<(), StorageError> {
+        let updated = self.browser_conn.execute(
+            "UPDATE history SET title = ?3, visit_count = visit_count + 1, last_visited_at = datetime('now')
+             WHERE profile_id = ?1 AND url = ?2",
+            params![profile_id, url, title],
+        )?;
+        if updated == 0 {
+            self.browser_conn.execute(
+                "INSERT INTO history (profile_id, url, title, visit_count, last_visited_at)
+                 VALUES (?1, ?2, ?3, 1, datetime('now'))",
+                params![profile_id, url, title],
+            )?;
+        }
+        Ok(())
+    }
+
+    pub fn list_history(&self, profile_id: &str, limit: i64) -> Result<Vec<HistoryRecord>, StorageError> {
+        let mut stmt = self.browser_conn.prepare(
+            "SELECT id, profile_id, url, title, visit_count FROM history
+             WHERE profile_id = ?1 ORDER BY last_visited_at DESC, id DESC LIMIT ?2",
+        )?;
+        let rows = stmt.query_map(params![profile_id, limit], |row| {
+            Ok(HistoryRecord {
+                id: row.get(0)?,
+                profile_id: row.get(1)?,
+                url: row.get(2)?,
+                title: row.get(3)?,
+                visit_count: row.get(4)?,
+            })
+        })?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
+    }
+
+    pub fn save_session(
+        &mut self,
+        profile_id: &str,
+        session_name: &str,
+        tabs: &[SessionTabRecord],
+    ) -> Result<i64, StorageError> {
+        let tx = self.browser_conn.transaction()?;
+        tx.execute(
+            "UPDATE sessions SET is_active = 0 WHERE profile_id = ?1",
+            params![profile_id],
+        )?;
+        tx.execute(
+            "INSERT INTO sessions (profile_id, name, is_active, updated_at)
+             VALUES (?1, ?2, 1, datetime('now'))",
+            params![profile_id, session_name],
+        )?;
+        let session_id = tx.last_insert_rowid();
+        for tab in tabs {
+            tx.execute(
+                "INSERT INTO session_tabs (session_id, url, title, position, is_pinned, is_suspended)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![
+                    session_id,
+                    tab.url,
+                    tab.title,
+                    tab.position,
+                    tab.is_pinned as i32,
+                    tab.is_suspended as i32
+                ],
+            )?;
+        }
+        tx.commit()?;
+        Ok(session_id)
+    }
+
+    pub fn load_active_session(&self, profile_id: &str) -> Result<Vec<SessionTabRecord>, StorageError> {
+        let mut stmt = self.browser_conn.prepare(
+            "SELECT st.url, st.title, st.position, st.is_pinned, st.is_suspended
+             FROM session_tabs st
+             JOIN sessions s ON s.id = st.session_id
+             WHERE s.profile_id = ?1 AND s.is_active = 1
+             ORDER BY st.position ASC",
+        )?;
+        let rows = stmt.query_map(params![profile_id], |row| {
+            Ok(SessionTabRecord {
+                url: row.get(0)?,
+                title: row.get(1)?,
+                position: row.get(2)?,
+                is_pinned: row.get::<_, i32>(3)? != 0,
+                is_suspended: row.get::<_, i32>(4)? != 0,
+            })
+        })?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
+    }
+}
+
+/// Enforces `data/cache/` disk quota (`RB-16-009`).
+pub struct StorageQuotaManager;
+
+impl StorageQuotaManager {
+    pub fn enforce_cache_quota(cache_dir: &Path, max_bytes: u64) -> Result<u64, StorageError> {
+        if !cache_dir.exists() {
+            return Ok(0);
+        }
+        let mut files = Vec::new();
+        let mut total_size: u64 = 0;
+
+        for entry in std::fs::read_dir(cache_dir)? {
+            let entry = entry?;
+            let meta = entry.metadata()?;
+            if meta.is_file() {
+                let len = meta.len();
+                let modified = meta.modified().ok();
+                total_size += len;
+                files.push((entry.path(), len, modified));
+            }
+        }
+
+        if total_size <= max_bytes {
+            return Ok(total_size);
+        }
+
+        files.sort_by_key(|f| f.2);
+        for (path, len, _) in files {
+            if total_size <= max_bytes {
+                break;
+            }
+            if std::fs::remove_file(path).is_ok() {
+                total_size = total_size.saturating_sub(len);
+            }
+        }
+        Ok(total_size)
+    }
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct BackupArchive {
+    pub schema_version: u32,
+    pub created_at: String,
+    pub files: BTreeMap<String, Vec<u8>>,
+    pub checksums: BTreeMap<String, String>,
+}
+
+/// Portable `.rpbbackup` creator, validator, and restorer (`RB-17`).
+pub struct BackupManager;
+
+impl BackupManager {
+    pub fn create_backup(paths: &AppPaths, output_file: &Path) -> Result<(), StorageError> {
+        let mut files = BTreeMap::new();
+        let mut checksums = BTreeMap::new();
+
+        for name in ["system.db", "browser.db"] {
+            let p = paths.database_dir.join(name);
+            if p.exists() {
+                let bytes = std::fs::read(&p)?;
+                let hash = sha256_hex(&bytes);
+                files.insert(format!("database/{name}"), bytes);
+                checksums.insert(format!("database/{name}"), hash);
+            }
+        }
+
+        let archive = BackupArchive {
+            schema_version: 1,
+            created_at: "2026-12-28T00:00:00Z".to_string(),
+            files,
+            checksums,
+        };
+        if let Some(parent) = output_file.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        std::fs::write(output_file, serde_json::to_vec(&archive)?)?;
+        Ok(())
+    }
+
+    pub fn verify_backup(backup_file: &Path) -> Result<BackupArchive, StorageError> {
+        let raw = std::fs::read(backup_file)?;
+        let archive: BackupArchive = serde_json::from_slice(&raw)?;
+        for (rel, bytes) in &archive.files {
+            let expected = archive
+                .checksums
+                .get(rel)
+                .ok_or_else(|| StorageError::BackupInvalid(format!("Missing checksum for {rel}")))?;
+            if &sha256_hex(bytes) != expected {
+                return Err(StorageError::BackupInvalid(format!("Checksum mismatch for {rel}")));
+            }
+        }
+        Ok(archive)
+    }
+
+    pub fn restore_backup(paths: &AppPaths, backup_file: &Path) -> Result<(), StorageError> {
+        let archive = Self::verify_backup(backup_file)?;
+        paths
+            .ensure_dirs()
+            .map_err(|e| StorageError::Integrity(e.to_string()))?;
+        for (rel, bytes) in archive.files {
+            let target = paths.data_dir.join(rel);
+            if let Some(parent) = target.parent() {
+                std::fs::create_dir_all(parent)?;
+            }
+            std::fs::write(target, bytes)?;
+        }
+        Ok(())
+    }
+}
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(bytes);
+    format!("{:x}", hasher.finalize())
+}
+
+fn open_sqlite(path: &Path) -> Result<Connection, StorageError> {
+    let conn = Connection::open(path)?;
+    conn.pragma_update(None, "journal_mode", "WAL")?;
+    conn.pragma_update(None, "foreign_keys", "ON")?;
+    let check: String = conn.query_row("PRAGMA quick_check", [], |row| row.get(0))?;
+    if check != "ok" {
+        return Err(StorageError::Integrity(check));
+    }
+    Ok(conn)
+}
+
+fn init_system_schema(conn: &Connection) -> Result<(), StorageError> {
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS schema_migrations (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            db_name TEXT NOT NULL,
+            version INTEGER NOT NULL,
+            applied_at TEXT NOT NULL
+        );",
+    )?;
+    Ok(())
+}
+
+fn init_browser_schema(conn: &Connection) -> Result<(), StorageError> {
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS profiles (
+            id TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            is_default INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS bookmarks (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+            title TEXT NOT NULL,
+            url TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS history (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+            url TEXT NOT NULL,
+            title TEXT NOT NULL,
+            visit_count INTEGER NOT NULL DEFAULT 1,
+            last_visited_at TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS sessions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+            name TEXT NOT NULL,
+            is_active INTEGER NOT NULL DEFAULT 1,
+            updated_at TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS session_tabs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            session_id INTEGER NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+            url TEXT NOT NULL,
+            title TEXT NOT NULL,
+            position INTEGER NOT NULL,
+            is_pinned INTEGER NOT NULL DEFAULT 0,
+            is_suspended INTEGER NOT NULL DEFAULT 0
+        );",
+    )?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn storage_manager_history_sessions_and_backup_work() {
+        let tmp = std::env::temp_dir().join("rpb_storage_test_02");
+        let _ = std::fs::remove_dir_all(&tmp);
+        let paths = AppPaths::resolve(&tmp, true);
+
+        let mut mgr = StorageManager::open(&paths).unwrap();
+        mgr.create_profile("default", "Default", true).unwrap();
+        mgr.create_profile("work", "Work", false).unwrap();
+
+        mgr.add_bookmark("default", "Example", "https://example.com").unwrap();
+        assert_eq!(mgr.list_bookmarks("default").unwrap().len(), 1);
+        assert_eq!(mgr.list_bookmarks("work").unwrap().len(), 0);
+
+        mgr.record_history("default", "https://rust-lang.org", "Rust").unwrap();
+        mgr.record_history("default", "https://rust-lang.org", "Rust Lang").unwrap();
+        let hist = mgr.list_history("default", 10).unwrap();
+        assert_eq!(hist.len(), 1);
+        assert_eq!(hist[0].visit_count, 2);
+
+        mgr.save_session(
+            "default",
+            "main",
+            &[SessionTabRecord {
+                url: "https://example.com".into(),
+                title: "Example".into(),
+                position: 0,
+                is_pinned: true,
+                is_suspended: false,
+            }],
+        )
+        .unwrap();
+        let restored_tabs = mgr.load_active_session("default").unwrap();
+        assert_eq!(restored_tabs.len(), 1);
+        assert!(restored_tabs[0].is_pinned);
+
+        // Cache quota test
+        std::fs::write(paths.cache_dir.join("a.bin"), vec![1u8; 512]).unwrap();
+        std::fs::write(paths.cache_dir.join("b.bin"), vec![2u8; 512]).unwrap();
+        let remaining = StorageQuotaManager::enforce_cache_quota(&paths.cache_dir, 600).unwrap();
+        assert!(remaining <= 600);
+
+        // Backup & verify test
+        drop(mgr);
+        let backup_file = paths.backups_dir.join("test.rpbbackup");
+        BackupManager::create_backup(&paths, &backup_file).unwrap();
+        let verified = BackupManager::verify_backup(&backup_file).unwrap();
+        assert!(verified.files.contains_key("database/browser.db"));
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+}

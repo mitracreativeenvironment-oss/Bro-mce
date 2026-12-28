@@ -4,7 +4,7 @@
 |---|---|
 | ADR ID | ADR-001 |
 | Title | Desktop Shell (`Tao + Wry` vs `Tauri 2`) |
-| Status | Proposed (Pending PoC-01 & PoC-03) |
+| Status | Accepted (Validated by PoC-01 & PoC-03) |
 | Date | 2026-12-28 |
 
 ## Context
