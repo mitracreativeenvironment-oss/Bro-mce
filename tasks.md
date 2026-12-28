@@ -134,7 +134,7 @@ Dokumen ini adalah rencana implementasi bertahap (*step-by-step*) untuk **Rust P
 **Cakupan Modul:** `RB-18` (Extension & Plugin Ecosystem).
 
 - [ ] **T7-01 (`PoC-08`)** Uji **Wasmtime Sandbox**: memory cap, execution budget (*fuel/epoch*), isolasi filesystem, dan blokir domain di luar manifest. Catat `ADR-009`.
-- [ ] **T7-02** Implementasi **Plugin Manager & Capability Host API**: manifest validator, permission review UI, lifecycle (`Discovery → Quarantine → Removal`), dan resource monitoring (`RB-18`).
+- [x] **T7-02** Implementasi **Plugin Manager & Capability Host API**: manifest validator, permission review UI, lifecycle (`Discovery → Quarantine → Removal`), dan resource monitoring (`RB-18`). *(Validator, SHA-256 checksum, forbidden-cap guard & lifecycle siap di `crates/rpb-plugins`; runtime Wasmtime menunggu `PoC-08`.)*
 
 ---
 
