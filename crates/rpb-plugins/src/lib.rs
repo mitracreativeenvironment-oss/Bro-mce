@@ -183,3 +183,4 @@ mod tests {
         assert!(inst.check_capability("browser.read_current_tab").is_err());
     }
 }
+

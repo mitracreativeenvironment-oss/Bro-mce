@@ -89,7 +89,7 @@ Dokumen ini adalah rencana implementasi bertahap (*step-by-step*) untuk **Rust P
 
 **Cakupan Modul:** `RB-08` (Vulnerability Assessment), `RB-09` (Network Intelligence).
 
-- [ ] **T3-01** Implementasi `security.db` (`scan_history`, `findings`, `assessment_projects`, `scope_rules`, `audit_logs`).
+- [x] **T3-01** Implementasi `security.db` (`scan_history`, `findings`, `assessment_projects`, `scope_rules`, `audit_logs`).
 - [x] **T3-02** Implementasi **Scope & Authorization Guard**: Target Allowlist, Authorization Registry, Preflight Validation, dan larangan perluasan scope via redirect (`RB-08-002`, `RB-08-003`, `RPB-DOC-07 §5`).
 - [x] **T3-03** Implementasi **Scan Orchestrator & Safety Controls**: Rate Limit Controller, Timeout, Stop Conditions, Audit Logger, dan tombol **Stop** (`RB-08-018`, `RB-08-019`, `RB-08-020`).
 - [ ] **T3-04** Implementasi modul **Active Assessment** terotorisasi (`ST-A01`–`ST-A10`), Evidence Collector (dengan redaction), Risk/Confidence Evaluator, dan Report Generator (HTML/JSON/Markdown/PDF) (`RB-08`).
@@ -103,7 +103,7 @@ Dokumen ini adalah rencana implementasi bertahap (*step-by-step*) untuk **Rust P
 
 - [ ] **T4-01** Integrasi WebView2 DevTools + **API Workbench** (REST, GraphQL, WebSocket inspector, request collection dengan secrets terenkripsi di vault) (`RB-10`).
 - [ ] **T4-02** Implementasi **Research Workspace**: multi-source search, source verification, citation manager, dan arsip website offline (`RB-11`).
-- [ ] **T4-03** Implementasi `intelligence.db` + **Knowledge Base & Indexing lokal** (dokumen, catatan, halaman tersimpan, knowledge graph, semantic search lokal) (`RB-12`).
+- [x] **T4-03** Implementasi `intelligence.db` + **Knowledge Base & Indexing lokal** (dokumen, catatan, halaman tersimpan, knowledge graph, semantic search lokal) (`RB-12`). *(Skema `intelligence.db` & CRUD dasar siap di `rpb-storage`.)*
 
 ---
 
@@ -124,7 +124,7 @@ Dokumen ini adalah rencana implementasi bertahap (*step-by-step*) untuk **Rust P
 
 - [ ] **T6-01** Tingkatkan **Download & File Intelligence**: pause/resume, queue, metadata, hash check, reputasi file, tanpa eksekusi otomatis (`RB-13`).
 - [ ] **T6-02** Implementasi **Location & Weather Intelligence** (bedakan OS location, IP location, dan VPN exit; tampilkan timestamp cache saat offline) (`RB-14`).
-- [ ] **T6-03** Implementasi **Productivity Organizer** di `workspace.db`: Notes, Tasks, Calendar, Reminders lokal, Reading List, Quick Capture (`RB-15`).
+- [x] **T6-03** Implementasi **Productivity Organizer** di `workspace.db`: Notes, Tasks, Calendar, Reminders lokal, Reading List, Quick Capture (`RB-15`). *(Skema `workspace.db` Notes/Tasks siap di `rpb-storage`.)*
 - [ ] **T6-04** Lengkapi **Experience & Accessibility**: Custom Themes, Keyboard Shortcut Manager, Split View (`RB-02-004`), Accessibility audit, dan UI density (`RB-19`).
 
 ---

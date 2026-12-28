@@ -56,6 +56,9 @@ pub struct SessionTabRecord {
 pub struct StorageManager {
     pub system_conn: Connection,
     pub browser_conn: Connection,
+    pub security_conn: Connection,
+    pub workspace_conn: Connection,
+    pub intelligence_conn: Connection,
 }
 
 impl StorageManager {
@@ -65,14 +68,55 @@ impl StorageManager {
             .map_err(|e| StorageError::Integrity(e.to_string()))?;
         let system_conn = open_sqlite(&paths.database_dir.join("system.db"))?;
         let browser_conn = open_sqlite(&paths.database_dir.join("browser.db"))?;
+        let security_conn = open_sqlite(&paths.database_dir.join("security.db"))?;
+        let workspace_conn = open_sqlite(&paths.database_dir.join("workspace.db"))?;
+        let intelligence_conn = open_sqlite(&paths.database_dir.join("intelligence.db"))?;
 
         init_system_schema(&system_conn)?;
         init_browser_schema(&browser_conn)?;
+        init_security_schema(&security_conn)?;
+        init_workspace_schema(&workspace_conn)?;
+        init_intelligence_schema(&intelligence_conn)?;
 
         Ok(Self {
             system_conn,
             browser_conn,
+            security_conn,
+            workspace_conn,
+            intelligence_conn,
         })
+    }
+
+    pub fn add_note(&self, profile_id: &str, title: &str, body: &str) -> Result<i64, StorageError> {
+        self.workspace_conn.execute(
+            "INSERT INTO notes (profile_id, title, body, updated_at) VALUES (?1, ?2, ?3, datetime('now'))",
+            params![profile_id, title, body],
+        )?;
+        Ok(self.workspace_conn.last_insert_rowid())
+    }
+
+    pub fn add_task(&self, profile_id: &str, title: &str) -> Result<i64, StorageError> {
+        self.workspace_conn.execute(
+            "INSERT INTO tasks (profile_id, title, completed, updated_at) VALUES (?1, ?2, 0, datetime('now'))",
+            params![profile_id, title],
+        )?;
+        Ok(self.workspace_conn.last_insert_rowid())
+    }
+
+    pub fn log_security_audit(&self, module_id: &str, action: &str, target: &str) -> Result<i64, StorageError> {
+        self.security_conn.execute(
+            "INSERT INTO audit_logs (module_id, action, target, created_at) VALUES (?1, ?2, ?3, datetime('now'))",
+            params![module_id, action, target],
+        )?;
+        Ok(self.security_conn.last_insert_rowid())
+    }
+
+    pub fn add_knowledge_item(&self, profile_id: &str, title: &str, content: &str) -> Result<i64, StorageError> {
+        self.intelligence_conn.execute(
+            "INSERT INTO knowledge_items (profile_id, title, content, created_at) VALUES (?1, ?2, ?3, datetime('now'))",
+            params![profile_id, title, content],
+        )?;
+        Ok(self.intelligence_conn.last_insert_rowid())
     }
 
     pub fn create_profile(&self, id: &str, name: &str, is_default: bool) -> Result<(), StorageError> {
@@ -250,7 +294,13 @@ impl BackupManager {
         let mut files = BTreeMap::new();
         let mut checksums = BTreeMap::new();
 
-        for name in ["system.db", "browser.db"] {
+        for name in [
+            "system.db",
+            "browser.db",
+            "security.db",
+            "workspace.db",
+            "intelligence.db",
+        ] {
             let p = paths.database_dir.join(name);
             if p.exists() {
                 let bytes = std::fs::read(&p)?;
@@ -376,6 +426,68 @@ fn init_browser_schema(conn: &Connection) -> Result<(), StorageError> {
     Ok(())
 }
 
+fn init_security_schema(conn: &Connection) -> Result<(), StorageError> {
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS scan_history (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            target TEXT NOT NULL,
+            mode TEXT NOT NULL,
+            status TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS findings (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            scan_id INTEGER NOT NULL REFERENCES scan_history(id) ON DELETE CASCADE,
+            module_id TEXT NOT NULL,
+            title TEXT NOT NULL,
+            severity TEXT NOT NULL,
+            confidence TEXT NOT NULL,
+            evidence TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS audit_logs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            module_id TEXT NOT NULL,
+            action TEXT NOT NULL,
+            target TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        );",
+    )?;
+    Ok(())
+}
+
+fn init_workspace_schema(conn: &Connection) -> Result<(), StorageError> {
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS notes (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            profile_id TEXT NOT NULL,
+            title TEXT NOT NULL,
+            body TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS tasks (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            profile_id TEXT NOT NULL,
+            title TEXT NOT NULL,
+            completed INTEGER NOT NULL DEFAULT 0,
+            updated_at TEXT NOT NULL
+        );",
+    )?;
+    Ok(())
+}
+
+fn init_intelligence_schema(conn: &Connection) -> Result<(), StorageError> {
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS knowledge_items (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            profile_id TEXT NOT NULL,
+            title TEXT NOT NULL,
+            content TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        );",
+    )?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -416,18 +528,27 @@ mod tests {
         assert_eq!(restored_tabs.len(), 1);
         assert!(restored_tabs[0].is_pinned);
 
+        assert!(mgr.add_note("default", "Architecture", "8-layer design").unwrap() > 0);
+        assert!(mgr.add_task("default", "Verify PoC-07").unwrap() > 0);
+        assert!(mgr.log_security_audit("RB-08", "preflight", "lab.local").unwrap() > 0);
+        assert!(mgr.add_knowledge_item("default", "Rust", "Memory safe systems language").unwrap() > 0);
+
         // Cache quota test
         std::fs::write(paths.cache_dir.join("a.bin"), vec![1u8; 512]).unwrap();
         std::fs::write(paths.cache_dir.join("b.bin"), vec![2u8; 512]).unwrap();
         let remaining = StorageQuotaManager::enforce_cache_quota(&paths.cache_dir, 600).unwrap();
         assert!(remaining <= 600);
 
-        // Backup & verify test
+        // Backup & verify test covers all 5 domain databases
         drop(mgr);
         let backup_file = paths.backups_dir.join("test.rpbbackup");
         BackupManager::create_backup(&paths, &backup_file).unwrap();
         let verified = BackupManager::verify_backup(&backup_file).unwrap();
+        assert_eq!(verified.files.len(), 5);
         assert!(verified.files.contains_key("database/browser.db"));
+        assert!(verified.files.contains_key("database/security.db"));
+        assert!(verified.files.contains_key("database/workspace.db"));
+        assert!(verified.files.contains_key("database/intelligence.db"));
 
         let _ = std::fs::remove_dir_all(&tmp);
     }
