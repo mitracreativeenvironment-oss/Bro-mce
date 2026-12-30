@@ -5,6 +5,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+rpb-ai = { path = "../rpb-ai" }
 rpb-core = { path = "../rpb-core" }
 rpb-engine = { path = "../rpb-engine" }
 rpb-security = { path = "../rpb-security" }

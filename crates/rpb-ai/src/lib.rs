@@ -60,6 +60,10 @@ impl ModelRouter {
         self.models.push(model);
     }
 
+    pub fn list_models(&self) -> &[ModelDescriptor] {
+        &self.models
+    }
+
     pub fn select_model(
         &self,
         privacy: AiTaskPrivacy,

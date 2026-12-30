@@ -53,6 +53,24 @@ pub struct SessionTabRecord {
     pub is_suspended: bool,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct NoteRecord {
+    pub id: i64,
+    pub profile_id: String,
+    pub title: String,
+    pub body: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct TaskRecord {
+    pub id: i64,
+    pub profile_id: String,
+    pub title: String,
+    pub completed: bool,
+    pub updated_at: String,
+}
+
 pub struct StorageManager {
     pub system_conn: Connection,
     pub browser_conn: Connection,
@@ -95,12 +113,76 @@ impl StorageManager {
         Ok(self.workspace_conn.last_insert_rowid())
     }
 
+    pub fn list_notes(&self, profile_id: &str) -> Result<Vec<NoteRecord>, StorageError> {
+        let mut stmt = self.workspace_conn.prepare(
+            "SELECT id, profile_id, title, body, updated_at FROM notes
+             WHERE profile_id = ?1 ORDER BY id DESC",
+        )?;
+        let rows = stmt.query_map(params![profile_id], |row| {
+            Ok(NoteRecord {
+                id: row.get(0)?,
+                profile_id: row.get(1)?,
+                title: row.get(2)?,
+                body: row.get(3)?,
+                updated_at: row.get(4)?,
+            })
+        })?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
+    }
+
+    pub fn delete_note(&self, profile_id: &str, id: i64) -> Result<(), StorageError> {
+        self.workspace_conn.execute(
+            "DELETE FROM notes WHERE profile_id = ?1 AND id = ?2",
+            params![profile_id, id],
+        )?;
+        Ok(())
+    }
+
     pub fn add_task(&self, profile_id: &str, title: &str) -> Result<i64, StorageError> {
         self.workspace_conn.execute(
             "INSERT INTO tasks (profile_id, title, completed, updated_at) VALUES (?1, ?2, 0, datetime('now'))",
             params![profile_id, title],
         )?;
         Ok(self.workspace_conn.last_insert_rowid())
+    }
+
+    pub fn list_tasks(&self, profile_id: &str) -> Result<Vec<TaskRecord>, StorageError> {
+        let mut stmt = self.workspace_conn.prepare(
+            "SELECT id, profile_id, title, completed, updated_at FROM tasks
+             WHERE profile_id = ?1 ORDER BY completed ASC, id DESC",
+        )?;
+        let rows = stmt.query_map(params![profile_id], |row| {
+            Ok(TaskRecord {
+                id: row.get(0)?,
+                profile_id: row.get(1)?,
+                title: row.get(2)?,
+                completed: row.get::<_, i32>(3)? != 0,
+                updated_at: row.get(4)?,
+            })
+        })?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
+    }
+
+    pub fn toggle_task(
+        &self,
+        profile_id: &str,
+        id: i64,
+        completed: bool,
+    ) -> Result<(), StorageError> {
+        self.workspace_conn.execute(
+            "UPDATE tasks SET completed = ?3, updated_at = datetime('now')
+             WHERE profile_id = ?1 AND id = ?2",
+            params![profile_id, id, completed as i32],
+        )?;
+        Ok(())
+    }
+
+    pub fn delete_task(&self, profile_id: &str, id: i64) -> Result<(), StorageError> {
+        self.workspace_conn.execute(
+            "DELETE FROM tasks WHERE profile_id = ?1 AND id = ?2",
+            params![profile_id, id],
+        )?;
+        Ok(())
     }
 
     pub fn log_security_audit(&self, module_id: &str, action: &str, target: &str) -> Result<i64, StorageError> {
@@ -573,8 +655,19 @@ mod tests {
         assert_eq!(restored_tabs.len(), 1);
         assert!(restored_tabs[0].is_pinned);
 
-        assert!(mgr.add_note("default", "Architecture", "8-layer design").unwrap() > 0);
-        assert!(mgr.add_task("default", "Verify PoC-07").unwrap() > 0);
+        let note_id = mgr.add_note("default", "Architecture", "8-layer design").unwrap();
+        assert!(note_id > 0);
+        assert_eq!(mgr.list_notes("default").unwrap().len(), 1);
+        mgr.delete_note("default", note_id).unwrap();
+        assert!(mgr.list_notes("default").unwrap().is_empty());
+
+        let task_id = mgr.add_task("default", "Verify PoC-07").unwrap();
+        assert!(task_id > 0);
+        mgr.toggle_task("default", task_id, true).unwrap();
+        assert!(mgr.list_tasks("default").unwrap()[0].completed);
+        mgr.delete_task("default", task_id).unwrap();
+        assert!(mgr.list_tasks("default").unwrap().is_empty());
+
         assert!(mgr.log_security_audit("RB-08", "preflight", "lab.local").unwrap() > 0);
         assert!(mgr.add_knowledge_item("default", "Rust", "Memory safe systems language").unwrap() > 0);
 

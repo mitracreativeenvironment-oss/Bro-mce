@@ -17,23 +17,36 @@ import {
   Settings,
   Shield,
   Sparkles,
+  StickyNote,
   User,
   Wifi,
   WifiOff,
   X,
 } from "lucide-react";
+import { AiPanel } from "./components/AiPanel";
 import { CommandCenter, type CommandItem } from "./components/CommandCenter";
+import { SecurityPanel } from "./components/SecurityPanel";
 import { StateView } from "./components/StateView";
+import { WorkspacePanel } from "./components/WorkspacePanel";
 import {
   sendIpc,
   sendIpcRequest,
   type BookmarkRecord,
   type BrowserProfile,
   type BrowserTab,
+  type DownloadItem,
   type HistoryRecord,
 } from "./types/ipc";
 
-type Section = "dashboard" | "bookmarks" | "history" | "downloads" | "settings";
+type Section =
+  | "dashboard"
+  | "workspace"
+  | "bookmarks"
+  | "history"
+  | "downloads"
+  | "security"
+  | "ai"
+  | "settings";
 
 const PROFILES: BrowserProfile[] = [
   { id: "default", name: "Default" },
@@ -67,6 +80,10 @@ export function App() {
   const [offline, setOffline] = useState(!navigator.onLine);
   const [bookmarks, setBookmarks] = useState<BookmarkRecord[]>([]);
   const [history, setHistory] = useState<HistoryRecord[]>([]);
+  const [downloads, setDownloads] = useState<DownloadItem[]>([]);
+  const [dlUrl, setDlUrl] = useState("");
+  const [dlName, setDlName] = useState("");
+  const [dlError, setDlError] = useState<string | null>(null);
   const localTabCounter = useRef(2);
 
   const activeProfile =
@@ -96,18 +113,33 @@ export function App() {
     }
   }, []);
 
+  const loadDownloads = useCallback(async () => {
+    const resp = await sendIpcRequest<DownloadItem[]>({
+      command: "downloads.list",
+    });
+    if (resp?.status === "ok" && Array.isArray(resp.data)) {
+      setDownloads(resp.data);
+    }
+  }, []);
+
   useEffect(() => {
     if (section === "bookmarks") {
       void loadBookmarks(profileId);
     } else if (section === "history") {
       void loadHistory(profileId);
+    } else if (section === "downloads") {
+      void loadDownloads();
     }
-  }, [section, profileId, loadBookmarks, loadHistory]);
+  }, [section, profileId, loadBookmarks, loadHistory, loadDownloads]);
 
-  // Sync overlay state with Rust host so WebView2 content never occludes Ctrl+K modal.
+  // Sync overlay state with Rust host so WebView2 content never occludes Ctrl+K or internal panels.
+  const showingInternalPanel = section !== "dashboard";
   useEffect(() => {
-    sendIpc({ command: "ui.set_overlay", payload: { open: commandOpen } });
-  }, [commandOpen]);
+    sendIpc({
+      command: "ui.set_overlay",
+      payload: { open: commandOpen || showingInternalPanel },
+    });
+  }, [commandOpen, showingInternalPanel]);
 
   useEffect(() => {
     const onOnline = () => setOffline(false);
@@ -148,9 +180,7 @@ export function App() {
       setActiveTabId(id);
       setProfileId(resolvedProfile);
       setOmnibox(url);
-      if (url === "rpb://dashboard") {
-        setSection("dashboard");
-      }
+      setSection("dashboard");
     },
     [profileId]
   );
@@ -197,9 +227,7 @@ export function App() {
             : t
         )
       );
-      if (url === "rpb://dashboard") {
-        setSection("dashboard");
-      }
+      setSection("dashboard");
       sendIpc({
         command: "browser.navigate",
         payload: { tab_id: activeTabId, url, profile_id: profileId },
@@ -222,6 +250,30 @@ export function App() {
         label: "Go to Smart Dashboard",
         category: "Workspace",
         action: () => navigateActive("rpb://dashboard"),
+      },
+      {
+        id: "go-workspace",
+        label: "Open Workspace (Notes & Tasks)",
+        category: "Workspace",
+        action: () => setSection("workspace"),
+      },
+      {
+        id: "go-security",
+        label: "Open Security Center & Vault",
+        category: "Security",
+        action: () => setSection("security"),
+      },
+      {
+        id: "go-ai",
+        label: "Open AI Assistant",
+        category: "AI",
+        action: () => setSection("ai"),
+      },
+      {
+        id: "go-downloads",
+        label: "Open Downloads",
+        category: "Browser",
+        action: () => setSection("downloads"),
       },
       {
         id: "go-settings",
@@ -452,14 +504,24 @@ export function App() {
         <button
           type="button"
           aria-label="Security Center"
-          className="rounded p-1.5 text-[var(--rpb-safe)] hover:bg-[var(--rpb-surface-elevated)]"
+          onClick={() => setSection("security")}
+          className={`rounded p-1.5 hover:bg-[var(--rpb-surface-elevated)] ${
+            section === "security"
+              ? "bg-[var(--rpb-surface-elevated)] text-[var(--rpb-safe)]"
+              : "text-[var(--rpb-safe)]"
+          }`}
         >
           <Shield className="h-4 w-4" />
         </button>
         <button
           type="button"
-          aria-label="AI Assistant (Stage 5)"
-          className="rounded p-1.5 text-[var(--rpb-fg-muted)] hover:bg-[var(--rpb-surface-elevated)]"
+          aria-label="AI Assistant"
+          onClick={() => setSection("ai")}
+          className={`rounded p-1.5 hover:bg-[var(--rpb-surface-elevated)] ${
+            section === "ai"
+              ? "bg-[var(--rpb-surface-elevated)] text-[var(--rpb-accent)]"
+              : "text-[var(--rpb-fg-muted)]"
+          }`}
         >
           <Sparkles className="h-4 w-4" />
         </button>
@@ -475,9 +537,12 @@ export function App() {
             {(
               [
                 ["dashboard", "Smart Dashboard", Compass],
+                ["workspace", "Workspace", StickyNote],
                 ["bookmarks", "Bookmarks", Bookmark],
                 ["history", "History", History],
                 ["downloads", "Downloads", Download],
+                ["security", "Security Center", Shield],
+                ["ai", "AI Assistant", Sparkles],
                 ["settings", "Settings", Settings],
               ] as const
             ).map(([key, label, Icon]) => (
@@ -624,13 +689,96 @@ export function App() {
             </div>
           )}
 
+          {section === "workspace" && (
+            <WorkspacePanel
+              profileId={profileId}
+              isPrivate={Boolean(activeProfile.isPrivate)}
+            />
+          )}
+
+          {section === "security" && <SecurityPanel currentUrl={omnibox} />}
+
+          {section === "ai" && (
+            <AiPanel
+              offline={offline}
+              isPrivateSession={Boolean(activeProfile.isPrivate)}
+            />
+          )}
+
           {section === "downloads" && (
-            <div className="mx-auto max-w-3xl">
-              <StateView
-                state="empty"
-                title="No Downloads"
-                description="Downloads are saved to data/downloads/ in Portable Mode and never executed automatically."
-              />
+            <div className="mx-auto max-w-3xl space-y-4">
+              <h2 className="text-lg font-semibold">Downloads</h2>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  setDlError(null);
+                  void sendIpcRequest<{ id: number; items: DownloadItem[] }>({
+                    command: "downloads.enqueue",
+                    payload: { url: dlUrl.trim(), filename: dlName.trim() },
+                  }).then((resp) => {
+                    if (resp?.status === "ok" && resp.data?.items) {
+                      setDownloads(resp.data.items);
+                      setDlUrl("");
+                      setDlName("");
+                    } else if (resp?.status === "error") {
+                      setDlError(resp.error ?? "Failed to queue download.");
+                    }
+                  });
+                }}
+                className="flex flex-wrap gap-2 rounded-[var(--rpb-radius-md)] border border-[var(--rpb-border-strong)] bg-[var(--rpb-surface)] p-3 text-xs"
+              >
+                <input
+                  type="text"
+                  value={dlUrl}
+                  onChange={(e) => setDlUrl(e.target.value)}
+                  placeholder="https://example.com/file.zip"
+                  className="min-w-[200px] flex-1 rounded-[var(--rpb-radius-sm)] border border-[var(--rpb-border-strong)] bg-[var(--rpb-bg)] px-3 py-1.5 outline-none"
+                />
+                <input
+                  type="text"
+                  value={dlName}
+                  onChange={(e) => setDlName(e.target.value)}
+                  placeholder="file.zip"
+                  className="w-40 rounded-[var(--rpb-radius-sm)] border border-[var(--rpb-border-strong)] bg-[var(--rpb-bg)] px-3 py-1.5 outline-none"
+                />
+                <button
+                  type="submit"
+                  className="rounded-[var(--rpb-radius-sm)] bg-[var(--rpb-accent)] px-3 py-1.5 font-medium text-white hover:bg-[var(--rpb-accent-hover)]"
+                >
+                  Queue Download
+                </button>
+              </form>
+              {dlError && (
+                <p className="text-xs text-[var(--rpb-danger)]">{dlError}</p>
+              )}
+              {downloads.length === 0 ? (
+                <StateView
+                  state="empty"
+                  title="No Downloads"
+                  description="Downloads are queued into data/downloads/ in Portable Mode and never executed automatically."
+                />
+              ) : (
+                <div className="space-y-2">
+                  {downloads.map((d) => (
+                    <div
+                      key={d.id}
+                      className="flex items-center justify-between rounded-[var(--rpb-radius-sm)] border border-[var(--rpb-border-strong)] bg-[var(--rpb-surface)] px-4 py-2.5 text-xs"
+                    >
+                      <div className="min-w-0">
+                        <div className="truncate font-medium">{d.url}</div>
+                        <div className="truncate font-mono text-[10px] text-[var(--rpb-fg-muted)]">
+                          {d.destination}
+                        </div>
+                      </div>
+                      <span className="ml-4 shrink-0 rounded bg-[var(--rpb-surface-elevated)] px-2 py-0.5 text-[10px]">
+                        {typeof d.status === "string"
+                          ? d.status
+                          : `Failed: ${d.status.Failed}`}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           )}
 

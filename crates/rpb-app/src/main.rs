@@ -1,9 +1,15 @@
 mod ipc;
 
-use ipc::{parse_ipc_message, sanitize_profile_id, IpcCommand, IpcResponse};
+use ipc::{parse_ipc_message, sanitize_filename, sanitize_profile_id, IpcCommand, IpcResponse};
+use rpb_ai::{
+    check_context_consent, AiTaskPrivacy, ModelDescriptor, ModelRouter, ProviderLocality,
+};
 use rpb_core::{AppConfig, AppPaths, EventBus, PermissionService};
-use rpb_engine::{BrowserEngine, EngineCapabilities, TabManager, ViewId, WebView2Adapter};
-use rpb_security::PrivateSession;
+use rpb_engine::{
+    is_allowed_navigation_url, BrowserEngine, DownloadTracker, EngineCapabilities, TabManager,
+    ViewId, WebView2Adapter,
+};
+use rpb_security::{PassiveScanner, PortableVault, PrivateSession, TrackerClassifier, VaultEntry};
 use rpb_storage::StorageManager;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -83,6 +89,16 @@ fn emit_ipc_response(chrome: &wry::WebView, response: &IpcResponse) {
             "window.__rpbOnIpcResponse && window.__rpbOnIpcResponse({json});"
         ));
     }
+}
+
+fn extract_host(url: &str) -> &str {
+    let without_scheme = url
+        .split_once("://")
+        .map(|(_, rest)| rest)
+        .unwrap_or(url);
+    let authority = without_scheme.split('/').next().unwrap_or(without_scheme);
+    let host_port = authority.split('?').next().unwrap_or(authority);
+    host_port.split(':').next().unwrap_or(host_port)
 }
 
 fn ensure_profile_context<'a>(
@@ -251,6 +267,21 @@ fn main() -> wry::Result<()> {
     let mut active_tab_id: Option<u64> = Some(initial_tab_id);
     let mut showing_dashboard = true;
     let mut overlay_open = false;
+
+    let vault_path = paths.data_dir.join("security").join("vault.rpbvault");
+    let mut vault = PortableVault::new();
+    let mut downloads = DownloadTracker::default();
+    let mut ai_router = ModelRouter::new(true);
+    ai_router.register_model(ModelDescriptor {
+        id: "ollama-local".to_string(),
+        provider: "ollama".to_string(),
+        locality: ProviderLocality::Local,
+    });
+    ai_router.register_model(ModelDescriptor {
+        id: "external-api".to_string(),
+        provider: "external".to_string(),
+        locality: ProviderLocality::External,
+    });
 
     let sync_layout = |window: &tao::window::Window,
                        chrome: &wry::WebView,
@@ -673,6 +704,472 @@ fn main() -> wry::Result<()> {
                                             serde_json::to_value(list).ok(),
                                         ),
                                     ),
+                                    Err(err) => emit_ipc_response(
+                                        &chrome,
+                                        &IpcResponse::err(req_id, err.to_string()),
+                                    ),
+                                }
+                            }
+                            IpcCommand::SecurityScanPassive { url } => {
+                                let report =
+                                    PassiveScanner::scan_response_headers(&url, &HashMap::new());
+                                let host = extract_host(&url);
+                                let is_tracker = TrackerClassifier::is_known_tracker(host);
+                                let _ = storage.log_security_audit("RB-07", "passive_scan", host);
+                                emit_ipc_response(
+                                    &chrome,
+                                    &IpcResponse::ok(
+                                        req_id,
+                                        Some(serde_json::json!({
+                                            "report": report,
+                                            "host": host,
+                                            "is_tracker": is_tracker,
+                                            "note": "Baseline URL/scheme & tracker check (live HTTP header inspection pending)."
+                                        })),
+                                    ),
+                                );
+                            }
+                            IpcCommand::SecurityVaultStatus => {
+                                let count = vault.list_entries().map(|e| e.len()).unwrap_or(0);
+                                emit_ipc_response(
+                                    &chrome,
+                                    &IpcResponse::ok(
+                                        req_id,
+                                        Some(serde_json::json!({
+                                            "exists": vault_path.exists(),
+                                            "unlocked": vault.is_unlocked(),
+                                            "entry_count": count
+                                        })),
+                                    ),
+                                );
+                            }
+                            IpcCommand::SecurityVaultUnlock { master_password } => {
+                                if master_password.trim().is_empty() {
+                                    emit_ipc_response(
+                                        &chrome,
+                                        &IpcResponse::err(req_id, "Master password is required"),
+                                    );
+                                    return;
+                                }
+                                let res = if vault_path.exists() {
+                                    vault.unlock_from_file(&vault_path, &master_password)
+                                } else {
+                                    vault.unlock_new();
+                                    Ok(())
+                                };
+                                match res {
+                                    Ok(()) => {
+                                        let count =
+                                            vault.list_entries().map(|e| e.len()).unwrap_or(0);
+                                        emit_ipc_response(
+                                            &chrome,
+                                            &IpcResponse::ok(
+                                                req_id,
+                                                Some(serde_json::json!({
+                                                    "exists": vault_path.exists(),
+                                                    "unlocked": true,
+                                                    "entry_count": count
+                                                })),
+                                            ),
+                                        );
+                                    }
+                                    Err(err) => emit_ipc_response(
+                                        &chrome,
+                                        &IpcResponse::err(req_id, err.to_string()),
+                                    ),
+                                }
+                            }
+                            IpcCommand::SecurityVaultLock => {
+                                vault.lock();
+                                emit_ipc_response(
+                                    &chrome,
+                                    &IpcResponse::ok(
+                                        req_id,
+                                        Some(serde_json::json!({ "unlocked": false })),
+                                    ),
+                                );
+                            }
+                            IpcCommand::SecurityVaultList => match vault.list_entries() {
+                                Ok(entries) => {
+                                    // Never expose plaintext secrets over IPC list calls.
+                                    let metadata: Vec<serde_json::Value> = entries
+                                        .iter()
+                                        .map(|e| {
+                                            serde_json::json!({
+                                                "id": e.id,
+                                                "label": e.label,
+                                                "username": e.username
+                                            })
+                                        })
+                                        .collect();
+                                    emit_ipc_response(
+                                        &chrome,
+                                        &IpcResponse::ok(
+                                            req_id,
+                                            Some(serde_json::json!(metadata)),
+                                        ),
+                                    );
+                                }
+                                Err(err) => emit_ipc_response(
+                                    &chrome,
+                                    &IpcResponse::err(req_id, err.to_string()),
+                                ),
+                            },
+                            IpcCommand::SecurityVaultAdd {
+                                id,
+                                label,
+                                username,
+                                secret,
+                                master_password,
+                            } => {
+                                if id.trim().is_empty()
+                                    || label.trim().is_empty()
+                                    || secret.is_empty()
+                                    || master_password.trim().is_empty()
+                                {
+                                    emit_ipc_response(
+                                        &chrome,
+                                        &IpcResponse::err(
+                                            req_id,
+                                            "id, label, secret, and master_password are required",
+                                        ),
+                                    );
+                                    return;
+                                }
+                                if let Err(err) = vault.add_entry(VaultEntry {
+                                    id,
+                                    label,
+                                    username,
+                                    secret,
+                                }) {
+                                    emit_ipc_response(
+                                        &chrome,
+                                        &IpcResponse::err(req_id, err.to_string()),
+                                    );
+                                    return;
+                                }
+                                if let Err(err) = vault.save_to_file(&vault_path, &master_password)
+                                {
+                                    emit_ipc_response(
+                                        &chrome,
+                                        &IpcResponse::err(req_id, err.to_string()),
+                                    );
+                                    return;
+                                }
+                                let count = vault.list_entries().map(|e| e.len()).unwrap_or(0);
+                                emit_ipc_response(
+                                    &chrome,
+                                    &IpcResponse::ok(
+                                        req_id,
+                                        Some(serde_json::json!({
+                                            "exists": true,
+                                            "unlocked": true,
+                                            "entry_count": count
+                                        })),
+                                    ),
+                                );
+                            }
+                            IpcCommand::DownloadsList => {
+                                let list = downloads.list();
+                                emit_ipc_response(
+                                    &chrome,
+                                    &IpcResponse::ok(req_id, serde_json::to_value(list).ok()),
+                                );
+                            }
+                            IpcCommand::DownloadsEnqueue { url, filename } => {
+                                if !is_allowed_navigation_url(&url) {
+                                    emit_ipc_response(
+                                        &chrome,
+                                        &IpcResponse::err(req_id, "Blocked download URL scheme"),
+                                    );
+                                    return;
+                                }
+                                let safe_name = match sanitize_filename(&filename) {
+                                    Ok(n) => n,
+                                    Err(err) => {
+                                        emit_ipc_response(&chrome, &IpcResponse::err(req_id, err));
+                                        return;
+                                    }
+                                };
+                                let dest = paths.downloads_dir.join(safe_name);
+                                let id = downloads.enqueue(&url, dest);
+                                let list = downloads.list();
+                                emit_ipc_response(
+                                    &chrome,
+                                    &IpcResponse::ok(
+                                        req_id,
+                                        Some(serde_json::json!({ "id": id, "items": list })),
+                                    ),
+                                );
+                            }
+                            IpcCommand::WorkspaceListNotes { profile_id } => {
+                                let pid = match sanitize_profile_id(&profile_id) {
+                                    Ok(p) => p,
+                                    Err(err) => {
+                                        emit_ipc_response(&chrome, &IpcResponse::err(req_id, err));
+                                        return;
+                                    }
+                                };
+                                if pid == PRIVATE_PROFILE_ID {
+                                    emit_ipc_response(
+                                        &chrome,
+                                        &IpcResponse::ok(req_id, Some(serde_json::json!([]))),
+                                    );
+                                    return;
+                                }
+                                match storage.list_notes(&pid) {
+                                    Ok(list) => emit_ipc_response(
+                                        &chrome,
+                                        &IpcResponse::ok(
+                                            req_id,
+                                            serde_json::to_value(list).ok(),
+                                        ),
+                                    ),
+                                    Err(err) => emit_ipc_response(
+                                        &chrome,
+                                        &IpcResponse::err(req_id, err.to_string()),
+                                    ),
+                                }
+                            }
+                            IpcCommand::WorkspaceAddNote {
+                                profile_id,
+                                title,
+                                body,
+                            } => {
+                                let pid = match sanitize_profile_id(&profile_id) {
+                                    Ok(p) => p,
+                                    Err(err) => {
+                                        emit_ipc_response(&chrome, &IpcResponse::err(req_id, err));
+                                        return;
+                                    }
+                                };
+                                if pid == PRIVATE_PROFILE_ID {
+                                    emit_ipc_response(
+                                        &chrome,
+                                        &IpcResponse::err(
+                                            req_id,
+                                            "Notes are disabled in Private Session",
+                                        ),
+                                    );
+                                    return;
+                                }
+                                if let Err(err) = storage.add_note(&pid, &title, &body) {
+                                    emit_ipc_response(
+                                        &chrome,
+                                        &IpcResponse::err(req_id, err.to_string()),
+                                    );
+                                    return;
+                                }
+                                match storage.list_notes(&pid) {
+                                    Ok(list) => emit_ipc_response(
+                                        &chrome,
+                                        &IpcResponse::ok(
+                                            req_id,
+                                            serde_json::to_value(list).ok(),
+                                        ),
+                                    ),
+                                    Err(err) => emit_ipc_response(
+                                        &chrome,
+                                        &IpcResponse::err(req_id, err.to_string()),
+                                    ),
+                                }
+                            }
+                            IpcCommand::WorkspaceDeleteNote { profile_id, id } => {
+                                let pid = match sanitize_profile_id(&profile_id) {
+                                    Ok(p) => p,
+                                    Err(err) => {
+                                        emit_ipc_response(&chrome, &IpcResponse::err(req_id, err));
+                                        return;
+                                    }
+                                };
+                                let _ = storage.delete_note(&pid, id);
+                                match storage.list_notes(&pid) {
+                                    Ok(list) => emit_ipc_response(
+                                        &chrome,
+                                        &IpcResponse::ok(
+                                            req_id,
+                                            serde_json::to_value(list).ok(),
+                                        ),
+                                    ),
+                                    Err(err) => emit_ipc_response(
+                                        &chrome,
+                                        &IpcResponse::err(req_id, err.to_string()),
+                                    ),
+                                }
+                            }
+                            IpcCommand::WorkspaceListTasks { profile_id } => {
+                                let pid = match sanitize_profile_id(&profile_id) {
+                                    Ok(p) => p,
+                                    Err(err) => {
+                                        emit_ipc_response(&chrome, &IpcResponse::err(req_id, err));
+                                        return;
+                                    }
+                                };
+                                if pid == PRIVATE_PROFILE_ID {
+                                    emit_ipc_response(
+                                        &chrome,
+                                        &IpcResponse::ok(req_id, Some(serde_json::json!([]))),
+                                    );
+                                    return;
+                                }
+                                match storage.list_tasks(&pid) {
+                                    Ok(list) => emit_ipc_response(
+                                        &chrome,
+                                        &IpcResponse::ok(
+                                            req_id,
+                                            serde_json::to_value(list).ok(),
+                                        ),
+                                    ),
+                                    Err(err) => emit_ipc_response(
+                                        &chrome,
+                                        &IpcResponse::err(req_id, err.to_string()),
+                                    ),
+                                }
+                            }
+                            IpcCommand::WorkspaceAddTask { profile_id, title } => {
+                                let pid = match sanitize_profile_id(&profile_id) {
+                                    Ok(p) => p,
+                                    Err(err) => {
+                                        emit_ipc_response(&chrome, &IpcResponse::err(req_id, err));
+                                        return;
+                                    }
+                                };
+                                if pid == PRIVATE_PROFILE_ID {
+                                    emit_ipc_response(
+                                        &chrome,
+                                        &IpcResponse::err(
+                                            req_id,
+                                            "Tasks are disabled in Private Session",
+                                        ),
+                                    );
+                                    return;
+                                }
+                                if let Err(err) = storage.add_task(&pid, &title) {
+                                    emit_ipc_response(
+                                        &chrome,
+                                        &IpcResponse::err(req_id, err.to_string()),
+                                    );
+                                    return;
+                                }
+                                match storage.list_tasks(&pid) {
+                                    Ok(list) => emit_ipc_response(
+                                        &chrome,
+                                        &IpcResponse::ok(
+                                            req_id,
+                                            serde_json::to_value(list).ok(),
+                                        ),
+                                    ),
+                                    Err(err) => emit_ipc_response(
+                                        &chrome,
+                                        &IpcResponse::err(req_id, err.to_string()),
+                                    ),
+                                }
+                            }
+                            IpcCommand::WorkspaceToggleTask {
+                                profile_id,
+                                id,
+                                completed,
+                            } => {
+                                let pid = match sanitize_profile_id(&profile_id) {
+                                    Ok(p) => p,
+                                    Err(err) => {
+                                        emit_ipc_response(&chrome, &IpcResponse::err(req_id, err));
+                                        return;
+                                    }
+                                };
+                                let _ = storage.toggle_task(&pid, id, completed);
+                                match storage.list_tasks(&pid) {
+                                    Ok(list) => emit_ipc_response(
+                                        &chrome,
+                                        &IpcResponse::ok(
+                                            req_id,
+                                            serde_json::to_value(list).ok(),
+                                        ),
+                                    ),
+                                    Err(err) => emit_ipc_response(
+                                        &chrome,
+                                        &IpcResponse::err(req_id, err.to_string()),
+                                    ),
+                                }
+                            }
+                            IpcCommand::WorkspaceDeleteTask { profile_id, id } => {
+                                let pid = match sanitize_profile_id(&profile_id) {
+                                    Ok(p) => p,
+                                    Err(err) => {
+                                        emit_ipc_response(&chrome, &IpcResponse::err(req_id, err));
+                                        return;
+                                    }
+                                };
+                                let _ = storage.delete_task(&pid, id);
+                                match storage.list_tasks(&pid) {
+                                    Ok(list) => emit_ipc_response(
+                                        &chrome,
+                                        &IpcResponse::ok(
+                                            req_id,
+                                            serde_json::to_value(list).ok(),
+                                        ),
+                                    ),
+                                    Err(err) => emit_ipc_response(
+                                        &chrome,
+                                        &IpcResponse::err(req_id, err.to_string()),
+                                    ),
+                                }
+                            }
+                            IpcCommand::AiStatus => {
+                                emit_ipc_response(
+                                    &chrome,
+                                    &IpcResponse::ok(
+                                        req_id,
+                                        Some(serde_json::json!({
+                                            "enabled": ai_router.ai_enabled,
+                                            "models": ai_router.list_models()
+                                        })),
+                                    ),
+                                );
+                            }
+                            IpcCommand::AiSetEnabled { enabled } => {
+                                ai_router.ai_enabled = enabled;
+                                emit_ipc_response(
+                                    &chrome,
+                                    &IpcResponse::ok(
+                                        req_id,
+                                        Some(serde_json::json!({
+                                            "enabled": ai_router.ai_enabled,
+                                            "models": ai_router.list_models()
+                                        })),
+                                    ),
+                                );
+                            }
+                            IpcCommand::AiRoutePreview {
+                                privacy,
+                                offline,
+                                is_private_session,
+                                user_consented,
+                            } => {
+                                let task_privacy = if privacy.eq_ignore_ascii_case("sensitive") {
+                                    AiTaskPrivacy::Sensitive
+                                } else {
+                                    AiTaskPrivacy::Normal
+                                };
+                                match ai_router.select_model(task_privacy, offline) {
+                                    Ok(model) => {
+                                        let consent = check_context_consent(
+                                            model.locality,
+                                            is_private_session,
+                                            user_consented,
+                                        );
+                                        emit_ipc_response(
+                                            &chrome,
+                                            &IpcResponse::ok(
+                                                req_id,
+                                                Some(serde_json::json!({
+                                                    "selected_model": model,
+                                                    "consent_allowed": consent.is_ok(),
+                                                    "consent_reason": consent.err().map(|e| e.to_string())
+                                                })),
+                                            ),
+                                        );
+                                    }
                                     Err(err) => emit_ipc_response(
                                         &chrome,
                                         &IpcResponse::err(req_id, err.to_string()),

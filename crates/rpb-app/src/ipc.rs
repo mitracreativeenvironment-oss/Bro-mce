@@ -22,6 +22,21 @@ pub fn sanitize_profile_id(raw: &str) -> Result<String, String> {
     Ok(trimmed.to_string())
 }
 
+/// Validates a single download filename so it cannot escape `data/downloads/`.
+pub fn sanitize_filename(raw: &str) -> Result<String, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty()
+        || trimmed.len() > 180
+        || trimmed.contains("..")
+        || trimmed.contains('/')
+        || trimmed.contains('\\')
+        || trimmed.contains(':')
+    {
+        return Err(format!("Invalid download filename: '{raw}'"));
+    }
+    Ok(trimmed.to_string())
+}
+
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(tag = "command", content = "payload", rename_all = "snake_case")]
 pub enum IpcCommand {
@@ -60,13 +75,82 @@ pub enum IpcCommand {
     StorageListBookmarks { profile_id: String },
     #[serde(rename = "storage.list_history")]
     StorageListHistory { profile_id: String },
+    #[serde(rename = "security.scan_passive")]
+    SecurityScanPassive { url: String },
+    #[serde(rename = "security.vault_status")]
+    SecurityVaultStatus,
+    #[serde(rename = "security.vault_unlock")]
+    SecurityVaultUnlock { master_password: String },
+    #[serde(rename = "security.vault_lock")]
+    SecurityVaultLock,
+    #[serde(rename = "security.vault_list")]
+    SecurityVaultList,
+    #[serde(rename = "security.vault_add")]
+    SecurityVaultAdd {
+        id: String,
+        label: String,
+        username: Option<String>,
+        secret: String,
+        master_password: String,
+    },
+    #[serde(rename = "downloads.list")]
+    DownloadsList,
+    #[serde(rename = "downloads.enqueue")]
+    DownloadsEnqueue { url: String, filename: String },
+    #[serde(rename = "workspace.list_notes")]
+    WorkspaceListNotes { profile_id: String },
+    #[serde(rename = "workspace.add_note")]
+    WorkspaceAddNote {
+        profile_id: String,
+        title: String,
+        body: String,
+    },
+    #[serde(rename = "workspace.delete_note")]
+    WorkspaceDeleteNote { profile_id: String, id: i64 },
+    #[serde(rename = "workspace.list_tasks")]
+    WorkspaceListTasks { profile_id: String },
+    #[serde(rename = "workspace.add_task")]
+    WorkspaceAddTask { profile_id: String, title: String },
+    #[serde(rename = "workspace.toggle_task")]
+    WorkspaceToggleTask {
+        profile_id: String,
+        id: i64,
+        completed: bool,
+    },
+    #[serde(rename = "workspace.delete_task")]
+    WorkspaceDeleteTask { profile_id: String, id: i64 },
+    #[serde(rename = "ai.status")]
+    AiStatus,
+    #[serde(rename = "ai.set_enabled")]
+    AiSetEnabled { enabled: bool },
+    #[serde(rename = "ai.route_preview")]
+    AiRoutePreview {
+        privacy: String,
+        offline: bool,
+        is_private_session: bool,
+        user_consented: bool,
+    },
     #[serde(rename = "system.ping")]
     SystemPing,
 }
 
 impl IpcCommand {
     pub fn is_privileged(&self) -> bool {
-        matches!(self, IpcCommand::StorageAddBookmark { .. })
+        matches!(
+            self,
+            IpcCommand::StorageAddBookmark { .. }
+                | IpcCommand::SecurityVaultUnlock { .. }
+                | IpcCommand::SecurityVaultLock
+                | IpcCommand::SecurityVaultList
+                | IpcCommand::SecurityVaultAdd { .. }
+                | IpcCommand::DownloadsEnqueue { .. }
+                | IpcCommand::WorkspaceAddNote { .. }
+                | IpcCommand::WorkspaceDeleteNote { .. }
+                | IpcCommand::WorkspaceAddTask { .. }
+                | IpcCommand::WorkspaceToggleTask { .. }
+                | IpcCommand::WorkspaceDeleteTask { .. }
+                | IpcCommand::AiSetEnabled { .. }
+        )
     }
 }
 
@@ -152,6 +236,11 @@ mod tests {
         assert!(sanitize_profile_id("../default").is_err());
         assert!(sanitize_profile_id("").is_err());
         assert!(sanitize_profile_id("a/b").is_err());
+
+        assert_eq!(sanitize_filename("report.pdf").unwrap(), "report.pdf");
+        assert!(sanitize_filename("../evil.exe").is_err());
+        assert!(sanitize_filename("sub/file.zip").is_err());
+        assert!(sanitize_filename("C:\\win.ini").is_err());
     }
 
     #[test]

@@ -57,7 +57,7 @@ Dokumen ini adalah rencana implementasi bertahap (*step-by-step*) untuk **Rust P
 - [x] **T1-07** Definisikan trait `BrowserEngine` dan implementasi `WebView2Adapter` (`create_view`, `navigate`, `go_back`, `go_forward`, `reload`, `close_view`, capability discovery) (`RB-01-002`, `RB-01-017`).
 - [x] **T1-08** Implementasi `TabManager` (multi-tab, pin, tab groups, restore closed tab, smart tab suspension) (`RB-01-003`, `RB-01-004`, `RB-01-015`). *(ID tab kini dialokasikan tunggal oleh `TabManager` via `browser.new_tab` + `IpcResponse`.)*
 - [x] **T1-09** Implementasi `NavigationEventSystem`, *Browser Permission Manager*, dan *Error Recovery* (crash pada satu WebView tidak mematikan aplikasi) (`RB-01-018`, `RB-01-019`, `RB-01-020`).
-- [x] **T1-10** Implementasi `DownloadIntegration` dasar (`RB-01-016`, `RB-13-001`). *(`DownloadTracker` siap di `rpb-engine`; integrasi ke `rpb-app` dan UI masih pending.)*
+- [x] **T1-10** Implementasi `DownloadIntegration` dasar (`RB-01-016`, `RB-13-001`). *(`DownloadTracker` kini tersambung ke IPC `downloads.list`/`enqueue` & halaman Downloads; download HTTP streaming/pause/resume masih pending.)*
 - [x] **T1-11** Implementasi `IpcRouter` di `rpb-app` (validasi payload, cek origin, pisahkan command biasa vs privileged). *(Korelasi `IpcResponse` dengan `request_id` kini aktif lewat `sendIpcRequest` + `window.__rpbOnIpcResponse`.)*
 
 ### 1.3 Frontend Browser Shell & Dashboard (`frontend/`)
@@ -78,10 +78,10 @@ Dokumen ini adalah rencana implementasi bertahap (*step-by-step*) untuk **Rust P
 
 - [ ] **T2-01 (`PoC-07` / `SEC-P02`)** Uji kelayakan **Browser-Only VPN**: local forwarding proxy + WebView2 flags (`--disable-quic`, DNS, WebRTC, IPv6) dan uji **Fail-Closed** saat tunnel putus. Catat `ADR-007`.
 - [x] **T2-02** Implementasi **Private Session** terisolasi penuh (tanpa tulis ke `browser.db`, cleanup otomatis saat tutup, indikator visual jelas) (`RB-05-004`, `RB-05-013`).
-- [x] **T2-03** Implementasi **Portable Password Vault** di `crates/rpb-security/src/vault.rs` (`vault.rpbvault`: Argon2id + XChaCha20-Poly1305; auto-lock, secure clipboard, dan integrasi UI/DPAPI opsional masih pending) (`RB-05-006`, `RB-05-010`).
+- [x] **T2-03** Implementasi **Portable Password Vault** di `crates/rpb-security/src/vault.rs` (`vault.rpbvault`: Argon2id + XChaCha20-Poly1305; IPC & UI metadata-only di `SecurityPanel` sudah terpasang; auto-lock, secure clipboard, dan DPAPI opsional masih pending) (`RB-05-006`, `RB-05-010`).
 - [x] **T2-04** Implementasi **Privacy Center**: Cookie/Storage isolation audit, Permission Dashboard, Tracker Identification, dan Panic Button (`RB-05-002`, `RB-05-003`, `RB-05-008`, `RB-05-011`, `RB-05-012`).
 - [ ] **T2-05** Implementasi **Browser-Only VPN Controller** (hanya jika `PoC-07` lulus): status `Disconnected/Connecting/Verifying/Connected/Blocked`, DNS/WebRTC leak check (`RB-06`). *(State machine fail-closed sudah siap di `rpb-security::vpn`; menunggu uji live tunnel `PoC-07`.)*
-- [x] **T2-06** Implementasi **Website Security Scanner** pasif (`ST-P01`–`ST-P15`): HTTPS/TLS, sertifikat, security headers, cookie policy, redirect chain, mixed content, domain reputation adapter (`RB-07`).
+- [x] **T2-06** Implementasi **Website Security Scanner** pasif (`ST-P01`–`ST-P15`): HTTPS/TLS, sertifikat, security headers, cookie policy, redirect chain, mixed content, domain reputation adapter (`RB-07`). *(Cek baseline URL/skema & tracker kini terpasang di `SecurityPanel`; inspeksi header HTTP live masih pending.)*
 
 ---
 
@@ -112,7 +112,7 @@ Dokumen ini adalah rencana implementasi bertahap (*step-by-step*) untuk **Rust P
 **Cakupan Modul:** `RB-03` (AI Browser Intelligence), `RB-04` (AI Agent & Automation).
 
 - [x] **T5-01 (`PoC-09`)** Implementasi **AI Provider Interface** (`LocalAdapter` untuk Ollama + `ExternalApiAdapter` via `Reqwest/Rustls`) dan **Model Router** (`RB-03-010`–`RB-03-012`). *(ModelRouter privacy-first & kontrak provider siap di `crates/rpb-ai`.)*
-- [x] **T5-02** Implementasi **AI Context Manager** dengan *Explicit Consent UI*, pemisahan *untrusted page content* (anti prompt injection), dan *AI Off Mode* (`RB-03-013`, `RPB-DOC-08 §5–6`). *(Guard consent & AI Off Mode siap di `crates/rpb-ai`; UI panel berikutnya.)*
+- [x] **T5-02** Implementasi **AI Context Manager** dengan *Explicit Consent UI*, pemisahan *untrusted page content* (anti prompt injection), dan *AI Off Mode* (`RB-03-013`, `RPB-DOC-08 §5–6`). *(Toggle *AI Off Mode* & uji *Consent/Routing Guard* kini terpasang di `AiPanel`; adapter HTTP Ollama/API live masih pending.)*
 - [ ] **T5-03** Bangun **AI Assistant Panel**: page summarization, multi-tab analysis, Q&A, translation, document analysis (`RB-03-001`–`RB-03-009`).
 - [ ] **T5-04** Implementasi **AI Agent & Workflow Automation**: DOM interaction, Workflow Recorder/Editor, Scheduled Tasks, **Agent Permission System**, dan **Human Approval Gate** wajib untuk aksi berisiko tinggi (`RB-04`).
 
@@ -124,7 +124,7 @@ Dokumen ini adalah rencana implementasi bertahap (*step-by-step*) untuk **Rust P
 
 - [ ] **T6-01** Tingkatkan **Download & File Intelligence**: pause/resume, queue, metadata, hash check, reputasi file, tanpa eksekusi otomatis (`RB-13`).
 - [ ] **T6-02** Implementasi **Location & Weather Intelligence** (bedakan OS location, IP location, dan VPN exit; tampilkan timestamp cache saat offline) (`RB-14`).
-- [x] **T6-03** Implementasi **Productivity Organizer** di `workspace.db`: Notes, Tasks, Calendar, Reminders lokal, Reading List, Quick Capture (`RB-15`). *(Skema `workspace.db` Notes/Tasks siap di `rpb-storage`.)*
+- [x] **T6-03** Implementasi **Productivity Organizer** di `workspace.db`: Notes, Tasks, Calendar, Reminders lokal, Reading List, Quick Capture (`RB-15`). *(Notes & Tasks CRUD penuh kini terpasang di `rpb-storage`, IPC, & `WorkspacePanel`; Calendar/Reminders/Reading List masih pending.)*
 - [ ] **T6-04** Lengkapi **Experience & Accessibility**: Custom Themes, Keyboard Shortcut Manager, Split View (`RB-02-004`), Accessibility audit, dan UI density (`RB-19`).
 
 ---
