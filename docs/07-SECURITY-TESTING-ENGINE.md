@@ -4,6 +4,7 @@
 
 | Informasi | Nilai |
 |---|---|
+| Document ID | RPB-DOC-07 |
 | Versi | 1.0.0 |
 | Tanggal | 28 Desember 2026 |
 | Status | FINAL |

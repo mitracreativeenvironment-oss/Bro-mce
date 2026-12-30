@@ -1459,18 +1459,18 @@ Format:
 | Consequences | Implications |
 | Validation | Evidence and test results |
 
-Keputusan awal yang memerlukan ADR:
+Keputusan awal yang memerlukan ADR (status aktual di `docs/decisions/`):
 
-- ADR-001: Desktop Shell.
-- ADR-002: Browser Engine.
-- ADR-003: Frontend Framework.
-- ADR-004: Database Strategy.
-- ADR-005: IPC Architecture.
-- ADR-006: Process Isolation.
-- ADR-007: VPN Routing Architecture.
-- ADR-008: Portable Runtime Strategy.
-- ADR-009: Plugin Runtime.
-- ADR-010: AI Provider Architecture.
+- ADR-001: Desktop Shell. *(Accepted — `ADR-001-desktop-shell.md`)*
+- ADR-002: Browser Engine. *(Accepted — `ADR-002-browser-engine.md`)*
+- ADR-003: Frontend Framework. *(Accepted — `ADR-003-frontend-stack.md`)*
+- ADR-004: Database Strategy. *(Accepted — `ADR-004-database-and-portable-vault.md`)*
+- ADR-005: IPC Architecture. *(Accepted — `ADR-005-ipc-architecture.md`)*
+- ADR-006: Process Isolation. *(Planned — belum dibuat)*
+- ADR-007: VPN Routing Architecture. *(Planned — menunggu `PoC-07`)*
+- ADR-008: Portable Runtime Strategy. *(Accepted — `ADR-008-portable-runtime-strategy.md`)*
+- ADR-009: Plugin Runtime. *(Planned — menunggu `PoC-08`)*
+- ADR-010: AI Provider Architecture. *(Planned — belum dibuat)*
 
 ---
 

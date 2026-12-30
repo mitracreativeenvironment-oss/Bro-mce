@@ -30,9 +30,9 @@ rust-portable-browser/
 ├── frontend/                   # React + TypeScript + shadcn/ui + Tailwind
 ├── crates/
 │   ├── rpb-core/               # Domain types, Event Bus, Config, Permission traits
-│   ├── rpb-storage/            # SQLite (rusqlite), migrasi, Argon2id/AEAD vault, backup
+│   ├── rpb-storage/            # SQLite (rusqlite), migrasi, quota cache, backup (.rpbbackup)
 │   ├── rpb-engine/             # BrowserEngine trait & WebView2 adapter
-│   ├── rpb-security/           # Policy engine, Passive/Active scanner, Network/VPN guard
+│   ├── rpb-security/           # Policy engine, Argon2id/XChaCha20 vault, Passive/Active scanner, Network/VPN guard
 │   ├── rpb-ai/                 # AI Provider trait, Model Router, Context & Agent runtime
 │   ├── rpb-plugins/            # Wasmtime sandbox & capability host API
 │   └── rpb-app/                # Binary utama (Tao + Wry + IPC + orkestrasi)
@@ -46,7 +46,7 @@ rust-portable-browser/
 
 ## Stage 0 — Foundation & PoC Validation (`M0 → M1`)
 - **Fokus:** Melengkapi baseline dokumen, menyiapkan toolchain Windows, dan mengeksekusi **PoC-01 s.d. PoC-06** (`Tao/Wry/WebView2`, multi-tab, overlay z-order, SQLite WAL, vault portabel).
-- **Output:** Keputusan arsitektur tercatat dalam `docs/decisions/` (`ADR-001` s.d. `ADR-005`).
+- **Output:** Keputusan arsitektur tercatat dalam `docs/decisions/` (`ADR-001` s.d. `ADR-005`, dan `ADR-008`).
 
 ## Stage 1 — Foundation & Portable Browser (`M2 → M3`) — **MVP Guardrail**
 - **Modul:** `RB-01` (Core Engine), fondasi `RB-02` (Dashboard minimal & Quick Access), `RB-16` (SQLite & Offline), `RB-17` (Full Backup & Restore).

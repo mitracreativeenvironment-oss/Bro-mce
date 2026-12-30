@@ -32,9 +32,9 @@ Dokumen ini adalah rencana implementasi bertahap (*step-by-step*) untuk **Rust P
 ### 0.2 Mandatory PoC Validation (Stage 1 Prerequisites)
 - [x] **T0-04 (`PoC-01`)** Uji **Tao + Wry + WebView2**: buat window Windows, muat WebView2, navigasi URL, resize mulus, dan shutdown bersih (bandingkan dengan `Tauri 2` multi-webview jika diperlukan).
 - [x] **T0-05 (`PoC-02`)** Uji **Frontend + IPC**: muat React + TypeScript di WebView UI, panggil command Rust tervalidasi, dan pastikan konten website eksternal tidak bisa memanggil IPC internal.
-- [x] **T0-06 (`PoC-03`)** Uji **Multi-Tab & Z-Order Overlay**: buka banyak tab WebView2, perpindahan fokus, intercept shortcut (`Ctrl+T`, `Ctrl+W`, `Ctrl+L`), serta pastikan dropdown Omnibox / Command Center tidak tertutup HWND WebView2 konten.
+- [x] **T0-06 (`PoC-03`)** Uji **Multi-Tab & Z-Order Overlay**: buka banyak tab WebView2, perpindahan fokus, intercept shortcut (`Ctrl+T`, `Ctrl+W`, `Ctrl+L`), serta pastikan dropdown Omnibox / Command Center tidak tertutup HWND WebView2 konten. *(Digabung dalam `poc/poc-02-multitab`.)*
 - [x] **T0-07 (`PoC-04`)** Uji **Profile Isolation**: pisahkan `UserDataFolder` / Profile API WebView2 (cookies & storage terpisah) dan verifikasi pembersihan *Private Session*.
-- [x] **T0-08 (`PoC-05`)** Uji **Portable Runtime**: jalankan executable dari folder portable/USB tanpa admin, baca `portable.marker`, deteksi Evergreen vs `runtime/webview2/`.
+- [x] **T0-08 (`PoC-05`)** Uji **Portable Runtime**: jalankan executable dari folder portable/USB tanpa admin, baca `portable.marker`, deteksi Evergreen vs `runtime/webview2/`. *(Catatan: tidak ada folder `poc/poc-05-*` terpisah; resolusi `portable.marker` sudah ada di `rpb-core::AppPaths`, sementara deteksi `runtime/webview2/` Fixed Version di `rpb-app` masih pending.)*
 - [x] **T0-09 (`PoC-06` / `SEC-P04`)** Uji **SQLite + Portable Vault**: integrasi `rusqlite` (`WAL` mode, migrasi, `PRAGMA quick_check`) + enkripsi **Argon2id + XChaCha20-Poly1305/AES-256-GCM** (`.rpbvault`) yang bisa dibuka di mesin Windows berbeda.
 - [x] **T0-10** Finalisasi `ADR-001`, `ADR-002`, `ADR-003`, `ADR-004`, `ADR-005`, `ADR-008` di `docs/decisions/` berdasarkan bukti hasil PoC.
 
@@ -47,28 +47,28 @@ Dokumen ini adalah rencana implementasi bertahap (*step-by-step*) untuk **Rust P
 
 ### 1.1 Platform Core & Storage (`rpb-core`, `rpb-storage`)
 - [x] **T1-01** Implementasi `rpb-core`: `AppConfig` (TOML loader + schema validation), `PathResolver` (*Portable Mode* via `portable.marker` vs *Local Mode*), dan *Event Bus* berbasis schema (`RB-16-002`).
-- [x] **T1-02** Implementasi `rpb-core`: `PermissionService` & `SecurityPolicy` dasar serta logging terstruktur (`tracing`) dengan *log redaction* (`RPB-DOC-06 §17`).
+- [x] **T1-02** Implementasi `rpb-core`: `PermissionService` & `SecurityPolicy` dasar serta *log redaction* (`RPB-DOC-06 §17`). *(Logging terstruktur `tracing` di `rpb-app` belum dipasang; saat ini masih `println!`/`eprintln!`.)*
 - [x] **T1-03** Implementasi `rpb-storage`: inisialisasi `system.db` dan `browser.db` (`rusqlite` WAL + migrasi atomik + `PRAGMA quick_check` saat startup) (`RB-16-001`, `RB-16-011`).
-- [x] **T1-04** Implementasi CRUD `profiles`, `bookmarks`, `history`, dan `sessions`/`session_tabs` dengan isolasi `profile_id` (`RB-01-009`, `RB-01-010`, `RB-01-011`, `RB-01-012`).
+- [x] **T1-04** Implementasi CRUD `profiles`, `bookmarks`, `history`, dan `sessions`/`session_tabs` dengan isolasi `profile_id` (`RB-01-009`, `RB-01-010`, `RB-01-011`, `RB-01-012`). *(Di `rpb-storage` siap; di `rpb-app` navigasi masih mencatat histori ke `"default"` dan `WebContext` profil belum disambungkan.)*
 - [x] **T1-05** Implementasi `StorageQuotaManager` untuk `data/cache/` (`RB-16-003`, `RB-16-009`).
 - [x] **T1-06** Implementasi `BackupManager` (`.rpbbackup` Full & Selective, manifest SHA-256, enkripsi opsional, dan Restore dengan konfirmasi) (`RB-17-001`, `RB-17-004`, `RB-17-008`, `RB-17-009`).
 
 ### 1.2 Browser Engine & Desktop Shell (`rpb-engine`, `rpb-app`)
 - [x] **T1-07** Definisikan trait `BrowserEngine` dan implementasi `WebView2Adapter` (`create_view`, `navigate`, `go_back`, `go_forward`, `reload`, `close_view`, capability discovery) (`RB-01-002`, `RB-01-017`).
-- [x] **T1-08** Implementasi `TabManager` (multi-tab, pin, tab groups, restore closed tab, smart tab suspension) (`RB-01-003`, `RB-01-004`, `RB-01-015`).
+- [x] **T1-08** Implementasi `TabManager` (multi-tab, pin, tab groups, restore closed tab, smart tab suspension) (`RB-01-003`, `RB-01-004`, `RB-01-015`). *(Sinkronisasi ID tab `TabManager` ↔ `frontend` di `rpb-app` masih perlu dirapikan.)*
 - [x] **T1-09** Implementasi `NavigationEventSystem`, *Browser Permission Manager*, dan *Error Recovery* (crash pada satu WebView tidak mematikan aplikasi) (`RB-01-018`, `RB-01-019`, `RB-01-020`).
-- [x] **T1-10** Implementasi `DownloadIntegration` dasar (`RB-01-016`, `RB-13-001`).
-- [x] **T1-11** Implementasi `IpcRouter` di `rpb-app` (validasi payload, cek origin, pisahkan command biasa vs privileged).
+- [x] **T1-10** Implementasi `DownloadIntegration` dasar (`RB-01-016`, `RB-13-001`). *(`DownloadTracker` siap di `rpb-engine`; integrasi ke `rpb-app` dan UI masih pending.)*
+- [x] **T1-11** Implementasi `IpcRouter` di `rpb-app` (validasi payload, cek origin, pisahkan command biasa vs privileged). *(Korelasi `IpcResponse` dengan `request_id` belum dipakai; list bookmarks/history masih via `evaluate_script`.)*
 
 ### 1.3 Frontend Browser Shell & Dashboard (`frontend/`)
-- [x] **T1-12** Setup `frontend/` dengan React, TypeScript, Tailwind CSS, dan `shadcn/ui` + design tokens (`RPB-DOC-05 §15`).
+- [x] **T1-12** Setup `frontend/` dengan React 19, TypeScript, Vite, dan Tailwind CSS v4 + design tokens (`RPB-DOC-05 §15`). *(`shadcn/ui` belum terpasang di `frontend/package.json`.)*
 - [x] **T1-13** Bangun **Browser Frame**: Tab Strip, Navigation Toolbar, Omnibox (URL + search + history/bookmark suggestions + internal commands), dan Sidebar navigasi (`RB-01-006`, `RB-01-008`).
 - [x] **T1-14** Bangun **Smart Dashboard** dasar: Quick Access, Profile Switcher, Universal Command Center (`Ctrl+K`), dan Settings dasar (`RB-02-001`, `RB-02-005`, `RB-02-006`).
 - [x] **T1-15** Implementasikan 4 state wajib (`Loading`, `Empty`, `Error`, `Offline`) + *Offline Status Indicator* (`RB-16-010`, `RPB-DOC-05 §19`).
 
 ### 1.4 Stage 1 QA & Packaging (`M3`)
-- [x] **T1-16** Uji unit (`cargo test`, `vitest`), uji integrasi SQLite/IPC, uji portabilitas USB, dan catat baseline performa (`i5-12400 / 16 GB RAM`).
-- [x] **T1-17** Buat skrip build `packaging/` untuk menghasilkan `RustPortableBrowser-0.1.0-win-x64-standard.zip` + `SHA256SUMS.txt`.
+- [x] **T1-16** Uji unit (`cargo test`), uji integrasi SQLite/IPC, uji portabilitas USB, dan catat baseline performa (`i5-12400 / 16 GB RAM`). *(`vitest` & folder `tests/` belum tersedia di repo.)*
+- [x] **T1-17** Buat skrip build `packaging/` untuk menghasilkan `RustPortableBrowser-0.1.0-win-x64-standard.zip` + `SHA256SUMS.txt`. *(Varian `offline` Fixed Version WebView2, `CHANGELOG.md`, dan `LICENSE` belum ditambahkan.)*
 
 ---
 
@@ -78,7 +78,7 @@ Dokumen ini adalah rencana implementasi bertahap (*step-by-step*) untuk **Rust P
 
 - [ ] **T2-01 (`PoC-07` / `SEC-P02`)** Uji kelayakan **Browser-Only VPN**: local forwarding proxy + WebView2 flags (`--disable-quic`, DNS, WebRTC, IPv6) dan uji **Fail-Closed** saat tunnel putus. Catat `ADR-007`.
 - [x] **T2-02** Implementasi **Private Session** terisolasi penuh (tanpa tulis ke `browser.db`, cleanup otomatis saat tutup, indikator visual jelas) (`RB-05-004`, `RB-05-013`).
-- [x] **T2-03** Implementasi **Portable Password Vault** (`vault.rpbvault`: Argon2id + AEAD, auto-lock, secure clipboard, optional DPAPI quick-unlock di Local Mode) (`RB-05-006`, `RB-05-010`).
+- [x] **T2-03** Implementasi **Portable Password Vault** di `crates/rpb-security/src/vault.rs` (`vault.rpbvault`: Argon2id + XChaCha20-Poly1305; auto-lock, secure clipboard, dan integrasi UI/DPAPI opsional masih pending) (`RB-05-006`, `RB-05-010`).
 - [x] **T2-04** Implementasi **Privacy Center**: Cookie/Storage isolation audit, Permission Dashboard, Tracker Identification, dan Panic Button (`RB-05-002`, `RB-05-003`, `RB-05-008`, `RB-05-011`, `RB-05-012`).
 - [ ] **T2-05** Implementasi **Browser-Only VPN Controller** (hanya jika `PoC-07` lulus): status `Disconnected/Connecting/Verifying/Connected/Blocked`, DNS/WebRTC leak check (`RB-06`). *(State machine fail-closed sudah siap di `rpb-security::vpn`; menunggu uji live tunnel `PoC-07`.)*
 - [x] **T2-06** Implementasi **Website Security Scanner** pasif (`ST-P01`–`ST-P15`): HTTPS/TLS, sertifikat, security headers, cookie policy, redirect chain, mixed content, domain reputation adapter (`RB-07`).

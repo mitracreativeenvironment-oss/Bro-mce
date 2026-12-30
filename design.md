@@ -32,14 +32,14 @@ Untuk menegakkan batas dependensi antar-modul pada level compiler, repositori di
 
 | Crate / Directory | Tanggung Jawab Utama |
 |---|---|
-| `crates/rpb-core` | Domain types, *Event Bus*, *Configuration Manager*, *Permission Service* traits |
-| `crates/rpb-storage` | `rusqlite` (WAL mode), migrasi skema, *Portable Vault* (`Argon2id + AEAD`), `.rpbbackup` |
-| `crates/rpb-engine` | `BrowserEngine` trait & implementasi *Microsoft WebView2 Adapter* |
-| `crates/rpb-security` | *Security Policy Engine*, *Passive/Active Testing Engine*, *Network/VPN Guard* |
-| `crates/rpb-ai` | *AI Provider Interface* (Ollama & External APIs), *Model Router*, *Context & Agent* |
-| `crates/rpb-plugins` | Sandbox **Wasmtime** & *Capability Host API* |
-| `crates/rpb-app` | Entry point binary (`Tao + Wry`), *IPC Router*, *Async Task Manager* (Tokio) |
-| `frontend/` | Aplikasi UI React + TypeScript + `shadcn/ui` + Tailwind CSS |
+| `crates/rpb-core` | Domain types, *Event Bus*, *Configuration Manager*, *Permission Service*, `redact_secret` |
+| `crates/rpb-storage` | `rusqlite` (WAL mode), 5 domain DBs (`system`, `browser`, `security`, `workspace`, `intelligence`), `StorageQuotaManager`, `.rpbbackup` |
+| `crates/rpb-engine` | `BrowserEngine` trait, *Microsoft WebView2 Adapter*, `TabManager`, `DownloadTracker` |
+| `crates/rpb-security` | *Private Session*, *Portable Vault* (`vault.rpbvault`: `Argon2id + XChaCha20-Poly1305`), *Passive Scanner*, *ScopeGuard*, *VpnController* (fail-closed) |
+| `crates/rpb-ai` | *AI Provider Interface* contracts, privacy-first *Model Router*, *Consent & Human Approval Gates* |
+| `crates/rpb-plugins` | Plugin manifest validator, SHA-256 verification, lifecycle guard (sandbox **Wasmtime** menunggu `PoC-08`) |
+| `crates/rpb-app` | Entry point binary (`Tao + Wry`), *IPC Router* (`IpcCommand`), integrasi `frontend/dist` via custom protocol `rpb://` |
+| `frontend/` | Aplikasi UI React 19 + TypeScript + Tailwind CSS v4 (Vite); `shadcn/ui` opsional/belum terpasang |
 
 Referensi roadmap: [13-DEVELOPMENT-ROADMAP.md](docs/13-DEVELOPMENT-ROADMAP.md).
 
@@ -48,7 +48,7 @@ Referensi roadmap: [13-DEVELOPMENT-ROADMAP.md](docs/13-DEVELOPMENT-ROADMAP.md).
 ## 3. Core Subsystem Designs
 
 ### 3.1 Desktop Shell & Browser Engine (`rpb-app` + `rpb-engine`)
-- **Desktop Shell (`ADR-001`):** Kandidat utama `Tao + Wry` (dengan `Tauri 2` sebagai pembanding pada **PoC-01/PoC-03**).
+- **Desktop Shell (`ADR-001`):** Menggunakan **Tao + Wry** (telah divalidasi oleh `poc-01-shell` dan `poc-02-multitab`).
 - **Engine Abstraction:** Seluruh operasi tab dan navigasi melalui trait `BrowserEngine` agar *Browser Core* tidak terikat mati pada API spesifik WebView2 dan membuka jalan evaluasi engine masa depan (mis. Servo).
 - **Boundary UI vs Web Content:** Konten website di WebView2 diisolasi dari halaman internal dan *privileged IPC*; overlay UI (Omnibox dropdown, Command Center, dialog izin) wajib memiliki *z-order* dan kontrol fokus yang aman.
 
@@ -56,11 +56,11 @@ Referensi roadmap: [13-DEVELOPMENT-ROADMAP.md](docs/13-DEVELOPMENT-ROADMAP.md).
 - **IPC Security:** Frontend hanya mengirim *Command* terstruktur (`command`, `request_id`, `payload`). Backend memvalidasi skema, kepemilikan resource, dan izin sebelum mengeksekusi. Website tidak dapat memanggil IPC internal.
 - **Event Bus:** Komunikasi lintas modul (`RB-01` s.d. `RB-20`) bersifat *pub-sub* berbasis skema dengan payload minimal; kegagalan subscriber tidak boleh menjatuhkan *Browser Core*.
 
-### 3.3 Database & Portable Vault (`rpb-storage`, `ADR-004`)
+### 3.3 Database & Portable Vault (`rpb-storage`, `rpb-security`, `ADR-004`)
 - **5 Domain SQLite (`data/database/`):** `browser.db`, `workspace.db`, `security.db`, `intelligence.db`, dan `system.db` menggunakan `rusqlite` (`WAL` mode + `PRAGMA quick_check` saat startup).
 - **Private Session Isolation:** Tidak ada data *Private Session* yang ditulis ke `browser.db` atau `intelligence.db`.
-- **Portable Encryption:** `vault.rpbvault` menggunakan **Argon2id + XChaCha20-Poly1305 / AES-256-GCM** dari *Master Password* agar kredensial tetap portabel antar-PC via USB; Windows DPAPI hanya opsional untuk *Quick Unlock* lokal.
-- **Backup & Restore:** Paket `.rpbbackup` terenkripsi dengan manifest JSON + verifikasi hash **SHA-256** sebelum restore.
+- **Portable Encryption (`crates/rpb-security/src/vault.rs`):** `vault.rpbvault` menggunakan **Argon2id + XChaCha20-Poly1305** dari *Master Password* agar kredensial tetap portabel antar-PC via USB; Windows DPAPI hanya opsional untuk *Quick Unlock* lokal.
+- **Backup & Restore:** Paket `.rpbbackup` dengan manifest JSON + verifikasi hash **SHA-256** sebelum restore. *(Catatan: enkripsi opsional dan SQLite WAL checkpoint live masih perlu diperkuat.)*
 
 Detail lengkap: [09-DATABASE-DATA-MANAGEMENT.md](docs/09-DATABASE-DATA-MANAGEMENT.md).
 

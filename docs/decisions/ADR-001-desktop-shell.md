@@ -11,7 +11,7 @@
 Rust Portable Browser membutuhkan kontrol penuh terhadap multi-tab WebView2, isolasi profil, overlay UI (Omnibox dropdown, Command Center, Security Warnings), dan *keyboard shortcut interception* di Windows 10/11 x64.
 
 ## Decision
-Menetapkan **Tao + Wry** sebagai kandidat utama desktop shell untuk diuji pada **PoC-01** dan **PoC-03**, dengan **Tauri 2** (multi-webview) sebagai pembanding jika integrasi child-HWND dan z-order overlay pada `Tao + Wry` memerlukan kompleksitas berlebih.
+Menetapkan **Tao + Wry** sebagai desktop shell utama untuk kontrol child-HWND WebView2, isolasi profil, dan z-order overlay. `Tauri 2` (multi-webview) dipertahankan hanya sebagai pembanding historis/cadangan jika diperlukan di masa depan.
 
 ## Alternatives
 - `Tauri 2` dengan fitur multi-webview.
@@ -22,5 +22,5 @@ Menetapkan **Tao + Wry** sebagai kandidat utama desktop shell untuk diuji pada *
 - Wajib memvalidasi z-order overlay UI agar konten website tidak pernah menutupi elemen browser tepercaya.
 
 ## Validation
-Harus lulus **PoC-01** (Desktop Shell) dan **PoC-03** (Multi-tab & Overlay) sebelum kode Stage 1 dimulai.
+Telah lulus validasi melalui `poc/poc-01-shell` (Desktop Shell) dan `poc/poc-02-multitab` (Multi-tab & Z-Order Overlay), serta diimplementasikan di `crates/rpb-app`.
 

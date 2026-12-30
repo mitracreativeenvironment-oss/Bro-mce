@@ -341,34 +341,28 @@ Target package:
 
 ```text
 RustPortableBrowser/
-│
 ├── RustPortableBrowser.exe
+├── portable.marker              # Menandakan mode Portable aktif
 ├── runtime/
-│   └── WebView2/
-│
+│   └── webview2/                # Terisi hanya pada paket Offline (Fixed Version)
 ├── app/
-│   ├── frontend/
-│   └── resources/
-│
-├── modules/
-│
+│   ├── frontend/                # Aset build React + TypeScript
+│   └── resources/               # Ikon, template default, lisensi
 ├── data/
-│   ├── profiles/
-│   ├── cache/
-│   ├── downloads/
-│   ├── database/
-│   └── sessions/
-│
-├── config/
-│
-├── logs/
-│
-├── backups/
-│
+│   ├── profiles/                # User Data Folder per profil WebView2
+│   ├── database/                # system.db, browser.db, security.db, workspace.db, intelligence.db
+│   ├── cache/                   # Cache terkontrol kuota
+│   ├── downloads/               # Direktori unduhan default
+│   ├── documents/               # Dokumen lokal & arsip halaman offline
+│   ├── security/                # vault.rpbvault & laporan
+│   └── logs/                    # Log operasional & audit (dibatasi retensi)
+├── config/                      # app.toml, browser.toml, privacy.toml, dll.
+├── backups/                     # Arsip .rpbbackup lokal
+├── plugins/                     # Plugin terisolasi (.wasm + manifest)
 └── README.md
 ```
 
-This is the target directory design; the exact runtime and data layout will be validated during implementation.
+Struktur di atas selaras dengan spesifikasi resmi di [docs/10-OFFLINE-PORTABLE-DISTRIBUTION.md](docs/10-OFFLINE-PORTABLE-DISTRIBUTION.md) dan skrip build [packaging/build-portable-zip.ps1](packaging/build-portable-zip.ps1).
 
 ### Offline Requirements
 
@@ -548,17 +542,17 @@ Rust Portable Browser is considered successful when it can:
 |---|---|
 | Product Vision | Defined |
 | Core Product Identity | Defined |
-| Feature Catalogue | Baseline established |
-| Target Platform | Defined |
-| Portable Distribution | Defined, feasibility pending |
-| Technical Stack | Proposed |
-| Modular Architecture | Baseline established |
-| Security Testing Scope | Defined with authorization boundaries |
-| VPN Architecture | Requirements established |
-| AI Architecture | Baseline established |
-| Detailed Technical Specifications | Pending |
-| UI/UX Design | Pending |
-| Implementation | Not started |
+| Feature Catalogue | Baseline established ([docs/02](docs/02-MASTER-FEATURE-CATALOGUE.md)) |
+| Target Platform | Defined (Windows 10/11 x64) |
+| Portable Distribution | Implemented (`standard` ZIP via [build-portable-zip.ps1](packaging/build-portable-zip.ps1); `offline` Fixed Version pending) |
+| Technical Stack | Accepted ([ADR-001](docs/decisions/ADR-001-desktop-shell.md)–[ADR-005](docs/decisions/ADR-005-ipc-architecture.md), [ADR-008](docs/decisions/ADR-008-portable-runtime-strategy.md)) |
+| Modular Architecture | Implemented (7-crate Cargo Workspace + `frontend/`) |
+| Security Testing Scope | Defined & `ScopeGuard` / `PassiveScanner` foundations implemented (`rpb-security`) |
+| VPN Architecture | State machine fail-closed ready (`rpb-security::vpn`); live tunnel `PoC-07` pending |
+| AI Architecture | `ModelRouter`, consent & approval gates ready (`rpb-ai`); UI panel & runtime pending |
+| Detailed Technical Specifications | Finalized (`docs/05`–`14` `FINAL`; `docs/00`–`04` `1.0.0-draft` baseline) |
+| UI/UX Design | Finalized ([docs/05](docs/05-UI-UX-DESIGN-SPECIFICATION.md)); Stage 1 shell implemented |
+| Implementation | Stage 0 & Stage 1 implemented (`v0.1.0`); Stage 2/3/5/7 foundations ready (details in [tasks.md](tasks.md)) |
 
 ---
 
@@ -578,7 +572,7 @@ It is not intended to be a simple visual replacement for Chrome. It is intended 
 
 *Document: MASTER README*  
 *Project: Rust Portable Browser :::: Bro-mce*  
-*Status: Initial Master Baseline*  
-*Version: 1.0.0-draft*  
-*Last Updated: 2026-12-28*
+*Status: Active Development (v0.1.0 — Stage 1 Complete, Foundations Ready)*  
+*Version: 1.0.1*  
+*Last Updated: 2026-12-30*
 
