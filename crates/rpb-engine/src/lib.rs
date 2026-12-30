@@ -318,6 +318,30 @@ impl TabManager {
         }
     }
 
+    pub fn set_active_tab(&mut self, tab_id: TabId) -> bool {
+        if self.tabs.contains_key(&tab_id) {
+            self.active_tab = Some(tab_id);
+            true
+        } else {
+            false
+        }
+    }
+
+    pub fn update_url(&mut self, tab_id: TabId, url: &str, title: &str) {
+        if let Some(tab) = self.tabs.get_mut(&tab_id) {
+            tab.url = url.to_string();
+            tab.title = title.to_string();
+        }
+    }
+
+    pub fn get_tab(&self, tab_id: TabId) -> Option<&TabState> {
+        self.tabs.get(&tab_id)
+    }
+
+    pub fn profile_of(&self, tab_id: TabId) -> Option<&str> {
+        self.tabs.get(&tab_id).map(|t| t.profile_id.as_str())
+    }
+
     pub fn active_tab(&self) -> Option<TabId> {
         self.active_tab
     }

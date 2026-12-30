@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
   ArrowRight,
@@ -26,6 +26,7 @@ import { CommandCenter, type CommandItem } from "./components/CommandCenter";
 import { StateView } from "./components/StateView";
 import {
   sendIpc,
+  sendIpcRequest,
   type BookmarkRecord,
   type BrowserProfile,
   type BrowserTab,
@@ -49,7 +50,13 @@ const QUICK_ACCESS = [
 
 export function App() {
   const [tabs, setTabs] = useState<BrowserTab[]>([
-    { id: 1, title: "Smart Dashboard", url: "rpb://dashboard", pinned: true },
+    {
+      id: 1,
+      title: "Smart Dashboard",
+      url: "rpb://dashboard",
+      profileId: "default",
+      pinned: true,
+    },
   ]);
   const [activeTabId, setActiveTabId] = useState<number>(1);
   const [omnibox, setOmnibox] = useState("rpb://dashboard");
@@ -60,26 +67,42 @@ export function App() {
   const [offline, setOffline] = useState(!navigator.onLine);
   const [bookmarks, setBookmarks] = useState<BookmarkRecord[]>([]);
   const [history, setHistory] = useState<HistoryRecord[]>([]);
+  const localTabCounter = useRef(2);
 
   const activeProfile =
     PROFILES.find((p) => p.id === profileId) ?? PROFILES[0];
 
-  useEffect(() => {
-    window.__rpbOnBookmarks = (items) => setBookmarks(items);
-    window.__rpbOnHistory = (items) => setHistory(items);
-    return () => {
-      delete window.__rpbOnBookmarks;
-      delete window.__rpbOnHistory;
-    };
+  const loadBookmarks = useCallback(async (pid: string) => {
+    const resp = await sendIpcRequest<BookmarkRecord[]>({
+      command: "storage.list_bookmarks",
+      payload: { profile_id: pid },
+    });
+    if (resp?.status === "ok" && Array.isArray(resp.data)) {
+      setBookmarks(resp.data);
+    }
+  }, []);
+
+  const loadHistory = useCallback(async (pid: string) => {
+    if (pid === "private") {
+      setHistory([]);
+      return;
+    }
+    const resp = await sendIpcRequest<HistoryRecord[]>({
+      command: "storage.list_history",
+      payload: { profile_id: pid },
+    });
+    if (resp?.status === "ok" && Array.isArray(resp.data)) {
+      setHistory(resp.data);
+    }
   }, []);
 
   useEffect(() => {
     if (section === "bookmarks") {
-      sendIpc({ command: "storage.list_bookmarks", payload: { profile_id: profileId } });
+      void loadBookmarks(profileId);
     } else if (section === "history") {
-      sendIpc({ command: "storage.list_history", payload: { profile_id: profileId } });
+      void loadHistory(profileId);
     }
-  }, [section, profileId]);
+  }, [section, profileId, loadBookmarks, loadHistory]);
 
   // Sync overlay state with Rust host so WebView2 content never occludes Ctrl+K modal.
   useEffect(() => {
@@ -97,18 +120,40 @@ export function App() {
     };
   }, []);
 
-  const openNewTab = (url = "rpb://dashboard", title = "Smart Dashboard") => {
-    const id = Date.now();
-    setTabs((prev) => [...prev, { id, title, url }]);
-    setActiveTabId(id);
-    setOmnibox(url);
-    if (url === "rpb://dashboard") {
-      setSection("dashboard");
-      sendIpc({ command: "browser.switch_tab", payload: { tab_id: id } });
-    } else {
-      sendIpc({ command: "browser.navigate", payload: { tab_id: id, url } });
-    }
-  };
+  const openNewTab = useCallback(
+    async (
+      url = "rpb://dashboard",
+      title = "Smart Dashboard",
+      targetProfileId = profileId
+    ) => {
+      const resp = await sendIpcRequest<{
+        tab_id: number;
+        profile_id: string;
+        url: string;
+      }>({
+        command: "browser.new_tab",
+        payload: { url, profile_id: targetProfileId },
+      });
+
+      const id =
+        resp?.status === "ok" && resp.data?.tab_id
+          ? resp.data.tab_id
+          : localTabCounter.current++;
+      const resolvedProfile = resp?.data?.profile_id ?? targetProfileId;
+
+      setTabs((prev) => [
+        ...prev,
+        { id, title, url, profileId: resolvedProfile },
+      ]);
+      setActiveTabId(id);
+      setProfileId(resolvedProfile);
+      setOmnibox(url);
+      if (url === "rpb://dashboard") {
+        setSection("dashboard");
+      }
+    },
+    [profileId]
+  );
 
   const closeTab = (id: number) => {
     setTabs((prev) => {
@@ -117,6 +162,7 @@ export function App() {
       if (activeTabId === id) {
         const last = next[next.length - 1];
         setActiveTabId(last.id);
+        setProfileId(last.profileId);
         setOmnibox(last.url);
       }
       sendIpc({ command: "browser.close_tab", payload: { tab_id: id } });
@@ -124,44 +170,43 @@ export function App() {
     });
   };
 
-  const navigateActive = (rawUrl: string) => {
-    const trimmed = rawUrl.trim();
-    if (!trimmed) return;
-    const url =
-      trimmed.startsWith("http://") ||
-      trimmed.startsWith("https://") ||
-      trimmed.startsWith("rpb://")
-        ? trimmed
-        : `https://${trimmed}`;
+  const navigateActive = useCallback(
+    (rawUrl: string) => {
+      const trimmed = rawUrl.trim();
+      if (!trimmed) return;
+      const url =
+        trimmed.startsWith("http://") ||
+        trimmed.startsWith("https://") ||
+        trimmed.startsWith("rpb://")
+          ? trimmed
+          : `https://${trimmed}`;
 
-    setOmnibox(url);
-    setTabs((prev) =>
-      prev.map((t) =>
-        t.id === activeTabId
-          ? {
-              ...t,
-              url,
-              title:
-                url === "rpb://dashboard"
-                  ? "Smart Dashboard"
-                  : url.replace(/^https?:\/\//, ""),
-            }
-          : t
-      )
-    );
-    if (url === "rpb://dashboard") {
-      setSection("dashboard");
+      setOmnibox(url);
+      setTabs((prev) =>
+        prev.map((t) =>
+          t.id === activeTabId
+            ? {
+                ...t,
+                url,
+                profileId,
+                title:
+                  url === "rpb://dashboard"
+                    ? "Smart Dashboard"
+                    : url.replace(/^https?:\/\//, ""),
+              }
+            : t
+        )
+      );
+      if (url === "rpb://dashboard") {
+        setSection("dashboard");
+      }
       sendIpc({
         command: "browser.navigate",
-        payload: { tab_id: activeTabId, url },
+        payload: { tab_id: activeTabId, url, profile_id: profileId },
       });
-    } else {
-      sendIpc({
-        command: "browser.navigate",
-        payload: { tab_id: activeTabId, url },
-      });
-    }
-  };
+    },
+    [activeTabId, profileId]
+  );
 
   const commands = useMemo<CommandItem[]>(
     () => [
@@ -170,7 +215,7 @@ export function App() {
         label: "Open New Tab",
         category: "Browser",
         shortcut: "Ctrl+T",
-        action: () => openNewTab(),
+        action: () => void openNewTab(),
       },
       {
         id: "go-dashboard",
@@ -192,12 +237,12 @@ export function App() {
       },
       {
         id: "switch-private",
-        label: "Switch to Private Session",
+        label: "Open Private Tab",
         category: "Privacy",
-        action: () => setProfileId("private"),
+        action: () => void openNewTab("rpb://dashboard", "Private Tab", "private"),
       },
     ],
-    [offline, activeTabId]
+    [offline, openNewTab, navigateActive]
   );
 
   useEffect(() => {
@@ -207,14 +252,14 @@ export function App() {
         setCommandOpen((v) => !v);
       } else if (e.ctrlKey && e.key.toLowerCase() === "t") {
         e.preventDefault();
-        openNewTab();
+        void openNewTab();
       } else if (e.key === "Escape") {
         setCommandOpen(false);
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
+  }, [openNewTab]);
 
   return (
     <div className="flex h-screen flex-col bg-[var(--rpb-bg)] text-[var(--rpb-fg)]">
@@ -227,6 +272,7 @@ export function App() {
               key={tab.id}
               onClick={() => {
                 setActiveTabId(tab.id);
+                setProfileId(tab.profileId);
                 setOmnibox(tab.url);
                 if (tab.url === "rpb://dashboard") {
                   setSection("dashboard");
@@ -244,6 +290,11 @@ export function App() {
             >
               <Globe className="h-3.5 w-3.5 shrink-0" />
               <span className="truncate">{tab.title}</span>
+              {tab.profileId === "private" && (
+                <span className="shrink-0 rounded bg-[var(--rpb-warn)]/20 px-1 text-[9px] font-semibold uppercase text-[var(--rpb-warn)]">
+                  Priv
+                </span>
+              )}
               {tabs.length > 1 && (
                 <button
                   type="button"
@@ -354,13 +405,17 @@ export function App() {
             aria-label="Bookmark current page"
             onClick={() => {
               if (!omnibox.startsWith("rpb://") && !activeProfile.isPrivate) {
-                sendIpc({
+                void sendIpcRequest<BookmarkRecord[]>({
                   command: "storage.add_bookmark",
                   payload: {
                     profile_id: profileId,
                     title: omnibox.replace(/^https?:\/\//, ""),
                     url: omnibox,
                   },
+                }).then((resp) => {
+                  if (resp?.status === "ok" && Array.isArray(resp.data)) {
+                    setBookmarks(resp.data);
+                  }
                 });
               }
             }}

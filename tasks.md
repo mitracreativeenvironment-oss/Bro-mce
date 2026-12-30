@@ -49,16 +49,16 @@ Dokumen ini adalah rencana implementasi bertahap (*step-by-step*) untuk **Rust P
 - [x] **T1-01** Implementasi `rpb-core`: `AppConfig` (TOML loader + schema validation), `PathResolver` (*Portable Mode* via `portable.marker` vs *Local Mode*), dan *Event Bus* berbasis schema (`RB-16-002`).
 - [x] **T1-02** Implementasi `rpb-core`: `PermissionService` & `SecurityPolicy` dasar serta *log redaction* (`RPB-DOC-06 §17`). *(Logging terstruktur `tracing` di `rpb-app` belum dipasang; saat ini masih `println!`/`eprintln!`.)*
 - [x] **T1-03** Implementasi `rpb-storage`: inisialisasi `system.db` dan `browser.db` (`rusqlite` WAL + migrasi atomik + `PRAGMA quick_check` saat startup) (`RB-16-001`, `RB-16-011`).
-- [x] **T1-04** Implementasi CRUD `profiles`, `bookmarks`, `history`, dan `sessions`/`session_tabs` dengan isolasi `profile_id` (`RB-01-009`, `RB-01-010`, `RB-01-011`, `RB-01-012`). *(Di `rpb-storage` siap; di `rpb-app` navigasi masih mencatat histori ke `"default"` dan `WebContext` profil belum disambungkan.)*
+- [x] **T1-04** Implementasi CRUD `profiles`, `bookmarks`, `history`, dan `sessions`/`session_tabs` dengan isolasi `profile_id` (`RB-01-009`, `RB-01-010`, `RB-01-011`, `RB-01-012`). *(Kini `profile_id` & `WebContext` per profil sudah disambungkan di `rpb-app` + `PrivateSession` cleanup; menunggu verifikasi `cargo test`.)*
 - [x] **T1-05** Implementasi `StorageQuotaManager` untuk `data/cache/` (`RB-16-003`, `RB-16-009`).
 - [x] **T1-06** Implementasi `BackupManager` (`.rpbbackup` Full & Selective, manifest SHA-256, enkripsi opsional, dan Restore dengan konfirmasi) (`RB-17-001`, `RB-17-004`, `RB-17-008`, `RB-17-009`).
 
 ### 1.2 Browser Engine & Desktop Shell (`rpb-engine`, `rpb-app`)
 - [x] **T1-07** Definisikan trait `BrowserEngine` dan implementasi `WebView2Adapter` (`create_view`, `navigate`, `go_back`, `go_forward`, `reload`, `close_view`, capability discovery) (`RB-01-002`, `RB-01-017`).
-- [x] **T1-08** Implementasi `TabManager` (multi-tab, pin, tab groups, restore closed tab, smart tab suspension) (`RB-01-003`, `RB-01-004`, `RB-01-015`). *(Sinkronisasi ID tab `TabManager` ↔ `frontend` di `rpb-app` masih perlu dirapikan.)*
+- [x] **T1-08** Implementasi `TabManager` (multi-tab, pin, tab groups, restore closed tab, smart tab suspension) (`RB-01-003`, `RB-01-004`, `RB-01-015`). *(ID tab kini dialokasikan tunggal oleh `TabManager` via `browser.new_tab` + `IpcResponse`.)*
 - [x] **T1-09** Implementasi `NavigationEventSystem`, *Browser Permission Manager*, dan *Error Recovery* (crash pada satu WebView tidak mematikan aplikasi) (`RB-01-018`, `RB-01-019`, `RB-01-020`).
 - [x] **T1-10** Implementasi `DownloadIntegration` dasar (`RB-01-016`, `RB-13-001`). *(`DownloadTracker` siap di `rpb-engine`; integrasi ke `rpb-app` dan UI masih pending.)*
-- [x] **T1-11** Implementasi `IpcRouter` di `rpb-app` (validasi payload, cek origin, pisahkan command biasa vs privileged). *(Korelasi `IpcResponse` dengan `request_id` belum dipakai; list bookmarks/history masih via `evaluate_script`.)*
+- [x] **T1-11** Implementasi `IpcRouter` di `rpb-app` (validasi payload, cek origin, pisahkan command biasa vs privileged). *(Korelasi `IpcResponse` dengan `request_id` kini aktif lewat `sendIpcRequest` + `window.__rpbOnIpcResponse`.)*
 
 ### 1.3 Frontend Browser Shell & Dashboard (`frontend/`)
 - [x] **T1-12** Setup `frontend/` dengan React 19, TypeScript, Vite, dan Tailwind CSS v4 + design tokens (`RPB-DOC-05 §15`). *(`shadcn/ui` belum terpasang di `frontend/package.json`.)*

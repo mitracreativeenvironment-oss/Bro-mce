@@ -102,19 +102,41 @@ impl ScopeGuard {
     }
 }
 
-/// Redacts sensitive query params or bearer tokens from evidence strings (`RPB-DOC-07 §9.2`).
+/// Redacts all occurrences of sensitive query params or values from evidence strings (`RPB-DOC-07 §9.2`).
+/// Performs ASCII case-insensitive matching directly on UTF-8 bytes so Unicode characters never panic.
 pub fn redact_evidence(input: &str) -> String {
-    let mut out = input.to_string();
-    for key in ["token=", "api_key=", "password=", "secret="] {
-        if let Some(pos) = out.to_ascii_lowercase().find(key) {
-            let value_start = pos + key.len();
-            let value_end = out[value_start..]
-                .find('&')
-                .map(|off| value_start + off)
-                .unwrap_or(out.len());
-            out.replace_range(value_start..value_end, "[REDACTED]");
+    const KEYS: &[&[u8]] = &[b"token=", b"api_key=", b"password=", b"secret="];
+    let bytes = input.as_bytes();
+    let mut out = String::with_capacity(input.len());
+    let mut i = 0;
+
+    while i < bytes.len() {
+        let mut matched_len = None;
+        for key in KEYS {
+            if bytes.len() - i >= key.len()
+                && bytes[i..i + key.len()].eq_ignore_ascii_case(key)
+            {
+                matched_len = Some(key.len());
+                break;
+            }
+        }
+
+        if let Some(klen) = matched_len {
+            // Preserve the original key casing.
+            out.push_str(&input[i..i + klen]);
+            let mut j = i + klen;
+            while j < bytes.len() && bytes[j] != b'&' && !bytes[j].is_ascii_whitespace() {
+                j += 1;
+            }
+            out.push_str("[REDACTED]");
+            i = j;
+        } else {
+            let ch = input[i..].chars().next().unwrap();
+            out.push(ch);
+            i += ch.len_utf8();
         }
     }
+
     out
 }
 

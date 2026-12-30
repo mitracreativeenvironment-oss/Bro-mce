@@ -176,8 +176,14 @@ mod tests {
 
     #[test]
     fn redact_evidence_masks_sensitive_params() {
-        let raw = "https://lab.local/cb?token=secret123&ok=1";
+        let raw = "https://lab.local/cb?token=secret123&ok=1&TOKEN=second456&api_key=abc#";
         let redacted = redact_evidence(raw);
-        assert_eq!(redacted, "https://lab.local/cb?token=[REDACTED]&ok=1");
+        assert_eq!(
+            redacted,
+            "https://lab.local/cb?token=[REDACTED]&ok=1&TOKEN=[REDACTED]&api_key=[REDACTED]"
+        );
+
+        let unicode = "café token=pa55 word=ok";
+        assert_eq!(redact_evidence(unicode), "café token=[REDACTED] word=ok");
     }
 }

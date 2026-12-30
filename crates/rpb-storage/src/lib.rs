@@ -237,6 +237,26 @@ impl StorageManager {
         })?;
         rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
     }
+
+    /// Flushes WAL pages into the main database files so live backups are consistent.
+    pub fn checkpoint_all(&self) -> Result<(), StorageError> {
+        for conn in [
+            &self.system_conn,
+            &self.browser_conn,
+            &self.security_conn,
+            &self.workspace_conn,
+            &self.intelligence_conn,
+        ] {
+            conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")?;
+        }
+        Ok(())
+    }
+
+    /// Performs a WAL checkpoint across all domain databases before creating a backup archive.
+    pub fn create_backup(&self, paths: &AppPaths, output_file: &Path) -> Result<(), StorageError> {
+        self.checkpoint_all()?;
+        BackupManager::create_backup(paths, output_file)
+    }
 }
 
 /// Enforces `data/cache/` disk quota (`RB-16-009`).
@@ -312,7 +332,7 @@ impl BackupManager {
 
         let archive = BackupArchive {
             schema_version: 1,
-            created_at: "2026-12-28T00:00:00Z".to_string(),
+            created_at: current_utc_iso8601(),
             files,
             checksums,
         };
@@ -352,6 +372,31 @@ impl BackupManager {
         }
         Ok(())
     }
+}
+
+fn current_utc_iso8601() -> String {
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
+    let days = (secs / 86_400) as i64;
+    let tod = secs % 86_400;
+    let hour = tod / 3_600;
+    let minute = (tod % 3_600) / 60;
+    let second = tod % 60;
+
+    // Howard Hinnant's civil-from-days algorithm (UTC, Gregorian calendar).
+    let z = days + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = (z - era * 146_097) as u64;
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe as i64 + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = if m <= 2 { y + 1 } else { y };
+    format!("{year:04}-{m:02}-{d:02}T{hour:02}:{minute:02}:{second:02}Z")
 }
 
 fn sha256_hex(bytes: &[u8]) -> String {
@@ -539,12 +584,14 @@ mod tests {
         let remaining = StorageQuotaManager::enforce_cache_quota(&paths.cache_dir, 600).unwrap();
         assert!(remaining <= 600);
 
-        // Backup & verify test covers all 5 domain databases
-        drop(mgr);
+        // Backup & verify test covers live WAL checkpoint and all 5 domain databases
         let backup_file = paths.backups_dir.join("test.rpbbackup");
-        BackupManager::create_backup(&paths, &backup_file).unwrap();
+        mgr.create_backup(&paths, &backup_file).unwrap();
+        drop(mgr);
         let verified = BackupManager::verify_backup(&backup_file).unwrap();
         assert_eq!(verified.files.len(), 5);
+        assert_ne!(verified.created_at, "2026-12-28T00:00:00Z");
+        assert!(verified.created_at.ends_with('Z'));
         assert!(verified.files.contains_key("database/browser.db"));
         assert!(verified.files.contains_key("database/security.db"));
         assert!(verified.files.contains_key("database/workspace.db"));
