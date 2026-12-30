@@ -130,6 +130,8 @@ pub enum IpcCommand {
         is_private_session: bool,
         user_consented: bool,
     },
+    #[serde(rename = "system.runtime_info")]
+    SystemRuntimeInfo,
     #[serde(rename = "system.ping")]
     SystemPing,
 }

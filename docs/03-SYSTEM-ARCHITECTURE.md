@@ -1466,11 +1466,11 @@ Keputusan awal yang memerlukan ADR (status aktual di `docs/decisions/`):
 - ADR-003: Frontend Framework. *(Accepted — `ADR-003-frontend-stack.md`)*
 - ADR-004: Database Strategy. *(Accepted — `ADR-004-database-and-portable-vault.md`)*
 - ADR-005: IPC Architecture. *(Accepted — `ADR-005-ipc-architecture.md`)*
-- ADR-006: Process Isolation. *(Planned — belum dibuat)*
+- ADR-006: Process Isolation. *(Accepted — `ADR-006-process-isolation.md`)*
 - ADR-007: VPN Routing Architecture. *(Planned — menunggu `PoC-07`)*
 - ADR-008: Portable Runtime Strategy. *(Accepted — `ADR-008-portable-runtime-strategy.md`)*
 - ADR-009: Plugin Runtime. *(Planned — menunggu `PoC-08`)*
-- ADR-010: AI Provider Architecture. *(Planned — belum dibuat)*
+- ADR-010: AI Provider Architecture. *(Accepted — `ADR-010-ai-provider-architecture.md`)*
 
 ---
 

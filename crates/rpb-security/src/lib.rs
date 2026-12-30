@@ -1,5 +1,7 @@
 pub mod assessment;
+pub mod network;
 pub mod privacy;
+pub mod report;
 pub mod scanner;
 pub mod vault;
 pub mod vpn;
@@ -7,7 +9,9 @@ pub mod vpn;
 pub use assessment::{
     redact_evidence, AssessmentMode, AuthorizationRecord, PreflightResult, ScopeGuard,
 };
+pub use network::{compute_latency_stats, LatencyStats};
 pub use privacy::{PrivateSession, TrackerClassifier};
+pub use report::{compute_risk_score, render_html, render_json, render_markdown, AssessmentReport};
 pub use scanner::{Confidence, PassiveScanner, ScanFinding, ScanReport, SecurityStatus, Severity};
 pub use vault::{PortableVault, VaultEntry, VaultError};
 pub use vpn::{VpnController, VpnState};
@@ -185,5 +189,53 @@ mod tests {
 
         let unicode = "café token=pa55 word=ok";
         assert_eq!(redact_evidence(unicode), "café token=[REDACTED] word=ok");
+    }
+
+    #[test]
+    fn assessment_report_redacts_scores_and_escapes_html() {
+        let report = AssessmentReport::build(
+            "proj-1",
+            "https://lab.local",
+            AssessmentMode::Active,
+            Some("Owner".into()),
+            "2026-12-30T15:00:00Z",
+            vec![ScanFinding {
+                module_id: "ST-A01".into(),
+                title: "Reflected <script>alert(1)</script>".into(),
+                severity: Severity::High,
+                confidence: Confidence::High,
+                evidence: "GET /x?token=topsecret&q=<b>1</b>".into(),
+                remediation: "Escape output.".into(),
+            }],
+        );
+        assert_eq!(report.risk_score, 25);
+        assert!(report.findings[0].evidence.contains("token=[REDACTED]"));
+        assert!(!report.findings[0].evidence.contains("topsecret"));
+
+        let md = render_markdown(&report);
+        assert!(md.contains("25/100"));
+
+        let json = render_json(&report).unwrap();
+        assert!(json.contains("proj-1"));
+
+        let html = render_html(&report);
+        assert!(!html.contains("<script>"));
+        assert!(html.contains("&lt;script&gt;"));
+    }
+
+    #[test]
+    fn network_latency_stats_computes_loss_and_jitter() {
+        let stats = compute_latency_stats(&[Some(10.0), Some(20.0), None, Some(30.0)]);
+        assert_eq!(stats.sample_count, 4);
+        assert_eq!(stats.loss_count, 1);
+        assert!((stats.packet_loss_pct - 25.0).abs() < 1e-6);
+        assert_eq!(stats.min_ms, Some(10.0));
+        assert_eq!(stats.max_ms, Some(30.0));
+        assert_eq!(stats.avg_ms, Some(20.0));
+        assert_eq!(stats.jitter_ms, Some(10.0));
+
+        let empty = compute_latency_stats(&[]);
+        assert_eq!(empty.sample_count, 0);
+        assert!(empty.avg_ms.is_none());
     }
 }

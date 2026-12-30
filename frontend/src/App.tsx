@@ -29,6 +29,16 @@ import { SecurityPanel } from "./components/SecurityPanel";
 import { StateView } from "./components/StateView";
 import { WorkspacePanel } from "./components/WorkspacePanel";
 import {
+  KEYBOARD_SHORTCUTS,
+  THEME_OPTIONS,
+  applyPreferences,
+  loadPreferences,
+  savePreferences,
+  type DensityMode,
+  type ThemeId,
+  type UiPreferences,
+} from "./lib/preferences";
+import {
   sendIpc,
   sendIpcRequest,
   type BookmarkRecord,
@@ -36,6 +46,7 @@ import {
   type BrowserTab,
   type DownloadItem,
   type HistoryRecord,
+  type RuntimeInfo,
 } from "./types/ipc";
 
 type Section =
@@ -84,7 +95,15 @@ export function App() {
   const [dlUrl, setDlUrl] = useState("");
   const [dlName, setDlName] = useState("");
   const [dlError, setDlError] = useState<string | null>(null);
+  const [runtimeInfo, setRuntimeInfo] = useState<RuntimeInfo | null>(null);
+  const [prefs, setPrefs] = useState<UiPreferences>(() => loadPreferences());
+  const omniboxRef = useRef<HTMLInputElement | null>(null);
   const localTabCounter = useRef(2);
+
+  useEffect(() => {
+    applyPreferences(prefs);
+    savePreferences(prefs);
+  }, [prefs]);
 
   const activeProfile =
     PROFILES.find((p) => p.id === profileId) ?? PROFILES[0];
@@ -129,6 +148,14 @@ export function App() {
       void loadHistory(profileId);
     } else if (section === "downloads") {
       void loadDownloads();
+    } else if (section === "settings") {
+      void sendIpcRequest<RuntimeInfo>({ command: "system.runtime_info" }).then(
+        (resp) => {
+          if (resp?.status === "ok" && resp.data) {
+            setRuntimeInfo(resp.data);
+          }
+        }
+      );
     }
   }, [section, profileId, loadBookmarks, loadHistory, loadDownloads]);
 
@@ -185,20 +212,23 @@ export function App() {
     [profileId]
   );
 
-  const closeTab = (id: number) => {
-    setTabs((prev) => {
-      if (prev.length <= 1) return prev;
-      const next = prev.filter((t) => t.id !== id);
-      if (activeTabId === id) {
-        const last = next[next.length - 1];
-        setActiveTabId(last.id);
-        setProfileId(last.profileId);
-        setOmnibox(last.url);
-      }
-      sendIpc({ command: "browser.close_tab", payload: { tab_id: id } });
-      return next;
-    });
-  };
+  const closeTab = useCallback(
+    (id: number) => {
+      setTabs((prev) => {
+        if (prev.length <= 1) return prev;
+        const next = prev.filter((t) => t.id !== id);
+        if (activeTabId === id) {
+          const last = next[next.length - 1];
+          setActiveTabId(last.id);
+          setProfileId(last.profileId);
+          setOmnibox(last.url);
+        }
+        sendIpc({ command: "browser.close_tab", payload: { tab_id: id } });
+        return next;
+      });
+    },
+    [activeTabId]
+  );
 
   const navigateActive = useCallback(
     (rawUrl: string) => {
@@ -299,24 +329,35 @@ export function App() {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.ctrlKey && e.key.toLowerCase() === "k") {
+      const key = e.key.toLowerCase();
+      if (e.ctrlKey && e.shiftKey && key === "p") {
+        e.preventDefault();
+        void openNewTab("rpb://dashboard", "Private Tab", "private");
+      } else if (e.ctrlKey && key === "k") {
         e.preventDefault();
         setCommandOpen((v) => !v);
-      } else if (e.ctrlKey && e.key.toLowerCase() === "t") {
+      } else if (e.ctrlKey && key === "t") {
         e.preventDefault();
         void openNewTab();
+      } else if (e.ctrlKey && key === "w") {
+        e.preventDefault();
+        closeTab(activeTabId);
+      } else if (e.ctrlKey && key === "l") {
+        e.preventDefault();
+        omniboxRef.current?.focus();
+        omniboxRef.current?.select();
       } else if (e.key === "Escape") {
         setCommandOpen(false);
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [openNewTab]);
+  }, [openNewTab, closeTab, activeTabId]);
 
   return (
     <div className="flex h-screen flex-col bg-[var(--rpb-bg)] text-[var(--rpb-fg)]">
       {/* Tab Strip */}
-      <header className="flex h-10 items-center gap-1.5 border-b border-[var(--rpb-border)] bg-[#020617] px-2 pt-1">
+      <header className="flex h-10 items-center gap-1.5 border-b border-[var(--rpb-border)] bg-[var(--rpb-chrome-bar-bg)] px-2 pt-1">
         {tabs.map((tab) => {
           const active = tab.id === activeTabId;
           return (
@@ -445,6 +486,7 @@ export function App() {
         >
           <Lock className="h-3.5 w-3.5 shrink-0 text-[var(--rpb-safe)]" />
           <input
+            ref={omniboxRef}
             aria-label="Address bar"
             type="text"
             value={omnibox}
@@ -784,7 +826,7 @@ export function App() {
 
           {section === "settings" && (
             <div className="mx-auto max-w-2xl space-y-4">
-              <h2 className="text-lg font-semibold">Settings (Stage 1)</h2>
+              <h2 className="text-lg font-semibold">Settings</h2>
               <div className="rounded-[var(--rpb-radius-md)] border border-[var(--rpb-border-strong)] bg-[var(--rpb-surface)] p-4 text-xs">
                 <div className="flex items-center justify-between">
                   <div>
@@ -802,13 +844,109 @@ export function App() {
                   </button>
                 </div>
               </div>
+
+              <div className="rounded-[var(--rpb-radius-md)] border border-[var(--rpb-border-strong)] bg-[var(--rpb-surface)] p-4 text-xs">
+                <h3 className="mb-3 text-xs font-semibold uppercase tracking-wider text-[var(--rpb-fg-muted)]">
+                  Appearance &amp; Accessibility
+                </h3>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <label className="space-y-1">
+                    <span className="text-[var(--rpb-fg-muted)]">Theme</span>
+                    <select
+                      aria-label="Theme"
+                      value={prefs.theme}
+                      onChange={(e) =>
+                        setPrefs((p) => ({
+                          ...p,
+                          theme: e.target.value as ThemeId,
+                        }))
+                      }
+                      className="block w-full rounded-[var(--rpb-radius-sm)] border border-[var(--rpb-border-strong)] bg-[var(--rpb-bg)] px-2.5 py-1.5"
+                    >
+                      {THEME_OPTIONS.map((t) => (
+                        <option key={t.id} value={t.id}>
+                          {t.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="space-y-1">
+                    <span className="text-[var(--rpb-fg-muted)]">
+                      UI Density
+                    </span>
+                    <select
+                      aria-label="UI Density"
+                      value={prefs.density}
+                      onChange={(e) =>
+                        setPrefs((p) => ({
+                          ...p,
+                          density: e.target.value as DensityMode,
+                        }))
+                      }
+                      className="block w-full rounded-[var(--rpb-radius-sm)] border border-[var(--rpb-border-strong)] bg-[var(--rpb-bg)] px-2.5 py-1.5"
+                    >
+                      <option value="comfortable">Comfortable</option>
+                      <option value="compact">Compact</option>
+                    </select>
+                  </label>
+                </div>
+              </div>
+
+              <div className="rounded-[var(--rpb-radius-md)] border border-[var(--rpb-border-strong)] bg-[var(--rpb-surface)] p-4 text-xs">
+                <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-[var(--rpb-fg-muted)]">
+                  Keyboard Shortcuts
+                </h3>
+                <div className="space-y-1.5">
+                  {KEYBOARD_SHORTCUTS.map((s) => (
+                    <div
+                      key={s.keys}
+                      className="flex items-center justify-between border-b border-[var(--rpb-border)] pb-1.5 last:border-b-0 last:pb-0"
+                    >
+                      <span>{s.action}</span>
+                      <span className="flex items-center gap-2">
+                        <span className="text-[10px] text-[var(--rpb-fg-muted)]">
+                          {s.scope}
+                        </span>
+                        <kbd className="rounded bg-[var(--rpb-bg)] px-1.5 py-0.5 font-mono text-[10px]">
+                          {s.keys}
+                        </kbd>
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div className="rounded-[var(--rpb-radius-md)] border border-[var(--rpb-border-strong)] bg-[var(--rpb-surface)] p-4 text-xs">
+                <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-[var(--rpb-fg-muted)]">
+                  About &amp; Diagnostics
+                </h3>
+                {runtimeInfo ? (
+                  <dl className="grid grid-cols-2 gap-y-1.5 font-mono text-[11px]">
+                    <dt className="text-[var(--rpb-fg-muted)]">Version</dt>
+                    <dd>{runtimeInfo.app_version}</dd>
+                    <dt className="text-[var(--rpb-fg-muted)]">Storage Mode</dt>
+                    <dd>{runtimeInfo.storage_mode}</dd>
+                    <dt className="text-[var(--rpb-fg-muted)]">WebView2 Runtime</dt>
+                    <dd>{runtimeInfo.webview2_runtime}</dd>
+                    <dt className="text-[var(--rpb-fg-muted)]">Engine</dt>
+                    <dd>{runtimeInfo.engine}</dd>
+                    <dt className="text-[var(--rpb-fg-muted)]">Data Directory</dt>
+                    <dd className="break-all">{runtimeInfo.data_dir}</dd>
+                  </dl>
+                ) : (
+                  <p className="text-[var(--rpb-fg-muted)]">
+                    Desktop diagnostics available when running inside rpb-app
+                    (RPB v0.1.0).
+                  </p>
+                )}
+              </div>
             </div>
           )}
         </main>
       </div>
 
       {/* Status Bar */}
-      <footer className="flex h-6 items-center justify-between border-t border-[var(--rpb-border)] bg-[#020617] px-3 text-[11px] text-[var(--rpb-fg-muted)]">
+      <footer className="flex h-6 items-center justify-between border-t border-[var(--rpb-border)] bg-[var(--rpb-chrome-bar-bg)] px-3 text-[11px] text-[var(--rpb-fg-muted)]">
         <span className="flex items-center gap-1.5">
           {offline ? (
             <>

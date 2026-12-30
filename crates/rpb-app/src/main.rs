@@ -32,6 +32,15 @@ enum UserEvent {
     Ipc(String),
 }
 
+fn detect_webview2_runtime(exe_dir: &Path) -> (&'static str, Option<PathBuf>) {
+    let fixed_dir = exe_dir.join("runtime").join("webview2");
+    if fixed_dir.is_dir() && std::fs::read_dir(&fixed_dir).map(|mut d| d.next().is_some()).unwrap_or(false) {
+        ("FixedVersion", Some(fixed_dir))
+    } else {
+        ("Evergreen", None)
+    }
+}
+
 fn find_frontend_dist(exe_dir: &Path) -> Option<PathBuf> {
     let candidates = [
         exe_dir.join("app").join("frontend"),
@@ -178,6 +187,12 @@ fn main() -> wry::Result<()> {
         .and_then(|p| p.parent().map(|d| d.to_path_buf()))
         .unwrap_or_else(|| std::env::current_dir().unwrap());
 
+    let (runtime_kind, fixed_runtime_path) = detect_webview2_runtime(&exe_dir);
+    if let Some(ref runtime_dir) = fixed_runtime_path {
+        // Point WebView2 loader to bundled Fixed Version runtime before creating any WebView.
+        std::env::set_var("WEBVIEW2_BROWSER_EXECUTABLE_FOLDER", runtime_dir);
+    }
+
     let paths = AppPaths::resolve(&exe_dir, false);
     let _config = AppConfig::load_or_default(&paths.config_dir.join("app.toml"))
         .expect("Failed to load app config");
@@ -192,8 +207,8 @@ fn main() -> wry::Result<()> {
     let dist_dir = find_frontend_dist(&exe_dir);
 
     println!(
-        "Rust Portable Browser (rpb-app) starting | mode={:?} | engine={} | frontend={:?}",
-        paths.mode, caps.engine_name, dist_dir
+        "Rust Portable Browser (rpb-app) starting | mode={:?} | runtime={} | engine={} | frontend={:?}",
+        paths.mode, runtime_kind, caps.engine_name, dist_dir
     );
 
     let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
@@ -1175,6 +1190,24 @@ fn main() -> wry::Result<()> {
                                         &IpcResponse::err(req_id, err.to_string()),
                                     ),
                                 }
+                            }
+                            IpcCommand::SystemRuntimeInfo => {
+                                emit_ipc_response(
+                                    &chrome,
+                                    &IpcResponse::ok(
+                                        req_id,
+                                        Some(serde_json::json!({
+                                            "app_version": env!("CARGO_PKG_VERSION"),
+                                            "storage_mode": format!("{:?}", paths.mode),
+                                            "data_dir": paths.data_dir.display().to_string(),
+                                            "engine": caps.engine_name,
+                                            "webview2_runtime": runtime_kind,
+                                            "fixed_runtime_path": fixed_runtime_path
+                                                .as_ref()
+                                                .map(|p| p.display().to_string())
+                                        })),
+                                    ),
+                                );
                             }
                             IpcCommand::SystemPing => {
                                 println!("[IPC] system.ping ok");

@@ -4,7 +4,7 @@
 |---|---|
 | ADR ID | ADR-008 |
 | Title | Dual Portable ZIP (Evergreen Standard & Fixed Version Offline) |
-| Status | Accepted (Standard ZIP implemented; Offline runtime pending) |
+| Status | Accepted (Runtime detection & dual ZIP packaging implemented) |
 | Date | 2026-12-28 |
 
 ## Context
@@ -25,5 +25,5 @@ Mode penyimpanan (`Portable Mode` via `portable.marker` vs `Local Mode`) ditentu
 - Skrip packaging (`packaging/`) harus membangun dan memverifikasi dua varian ZIP beserta `SHA256SUMS.txt`.
 
 ## Validation
-Resolusi `portable.marker` telah diimplementasikan di `crates/rpb-core` (`AppPaths::resolve`) dan paket **Standard Portable ZIP** dibangun lewat `packaging/build-portable-zip.ps1`. Folder `poc/poc-05-*` terpisah, deteksi otomatis `runtime/webview2/` di `rpb-app`, dan skrip build varian **Offline ZIP** masih pending.
+Resolusi `portable.marker` (`rpb-core::AppPaths::resolve`), deteksi `runtime/webview2/` Fixed Version vs Evergreen (`rpb-app::detect_webview2_runtime` + `WEBVIEW2_BROWSER_EXECUTABLE_FOLDER` + *About & Diagnostics* di `Settings`), dan skrip dual-ZIP (`-Variant standard|offline` di `packaging/build-portable-zip.ps1`) sudah diimplementasikan. Uji eksekusi ZIP di mesin bersih Windows 10/11 & USB tetap menjadi bagian QA rilis.
 

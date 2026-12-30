@@ -75,6 +75,7 @@ export type IpcCommand =
         user_consented: boolean;
       };
     }
+  | { command: "system.runtime_info" }
   | { command: "system.ping" };
 
 export interface IpcResponse<T = unknown> {
@@ -169,6 +170,15 @@ export interface AiRoutePreview {
   selected_model: AiModelDescriptor;
   consent_allowed: boolean;
   consent_reason?: string | null;
+}
+
+export interface RuntimeInfo {
+  app_version: string;
+  storage_mode: string;
+  data_dir: string;
+  engine: string;
+  webview2_runtime: "Evergreen" | "FixedVersion";
+  fixed_runtime_path?: string | null;
 }
 
 export interface BrowserTab {

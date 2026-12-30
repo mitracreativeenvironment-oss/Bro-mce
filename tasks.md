@@ -34,7 +34,7 @@ Dokumen ini adalah rencana implementasi bertahap (*step-by-step*) untuk **Rust P
 - [x] **T0-05 (`PoC-02`)** Uji **Frontend + IPC**: muat React + TypeScript di WebView UI, panggil command Rust tervalidasi, dan pastikan konten website eksternal tidak bisa memanggil IPC internal.
 - [x] **T0-06 (`PoC-03`)** Uji **Multi-Tab & Z-Order Overlay**: buka banyak tab WebView2, perpindahan fokus, intercept shortcut (`Ctrl+T`, `Ctrl+W`, `Ctrl+L`), serta pastikan dropdown Omnibox / Command Center tidak tertutup HWND WebView2 konten. *(Digabung dalam `poc/poc-02-multitab`.)*
 - [x] **T0-07 (`PoC-04`)** Uji **Profile Isolation**: pisahkan `UserDataFolder` / Profile API WebView2 (cookies & storage terpisah) dan verifikasi pembersihan *Private Session*.
-- [x] **T0-08 (`PoC-05`)** Uji **Portable Runtime**: jalankan executable dari folder portable/USB tanpa admin, baca `portable.marker`, deteksi Evergreen vs `runtime/webview2/`. *(Catatan: tidak ada folder `poc/poc-05-*` terpisah; resolusi `portable.marker` sudah ada di `rpb-core::AppPaths`, sementara deteksi `runtime/webview2/` Fixed Version di `rpb-app` masih pending.)*
+- [x] **T0-08 (`PoC-05`)** Uji **Portable Runtime**: jalankan executable dari folder portable/USB tanpa admin, baca `portable.marker`, deteksi Evergreen vs `runtime/webview2/`. *(Resolusi `portable.marker` di `rpb-core` dan deteksi `runtime/webview2/` Fixed Version + `WEBVIEW2_BROWSER_EXECUTABLE_FOLDER` di `rpb-app` kini sudah terpasang; tidak ada folder `poc/poc-05-*` terpisah.)*
 - [x] **T0-09 (`PoC-06` / `SEC-P04`)** Uji **SQLite + Portable Vault**: integrasi `rusqlite` (`WAL` mode, migrasi, `PRAGMA quick_check`) + enkripsi **Argon2id + XChaCha20-Poly1305/AES-256-GCM** (`.rpbvault`) yang bisa dibuka di mesin Windows berbeda.
 - [x] **T0-10** Finalisasi `ADR-001`, `ADR-002`, `ADR-003`, `ADR-004`, `ADR-005`, `ADR-008` di `docs/decisions/` berdasarkan bukti hasil PoC.
 
@@ -67,8 +67,8 @@ Dokumen ini adalah rencana implementasi bertahap (*step-by-step*) untuk **Rust P
 - [x] **T1-15** Implementasikan 4 state wajib (`Loading`, `Empty`, `Error`, `Offline`) + *Offline Status Indicator* (`RB-16-010`, `RPB-DOC-05 §19`).
 
 ### 1.4 Stage 1 QA & Packaging (`M3`)
-- [x] **T1-16** Uji unit (`cargo test`), uji integrasi SQLite/IPC, uji portabilitas USB, dan catat baseline performa (`i5-12400 / 16 GB RAM`). *(`vitest` & folder `tests/` belum tersedia di repo.)*
-- [x] **T1-17** Buat skrip build `packaging/` untuk menghasilkan `RustPortableBrowser-0.1.0-win-x64-standard.zip` + `SHA256SUMS.txt`. *(Varian `offline` Fixed Version WebView2, `CHANGELOG.md`, dan `LICENSE` belum ditambahkan.)*
+- [x] **T1-16** Uji unit (`cargo test`, `vitest`), uji integrasi SQLite/IPC, uji portabilitas USB, dan catat baseline performa (`i5-12400 / 16 GB RAM`). *(`vitest` & unit test IPC kini tersedia di `frontend/`; folder `tests/` integrasi E2E belum dibuat.)*
+- [x] **T1-17** Buat skrip build `packaging/` untuk menghasilkan `RustPortableBrowser-0.1.0-win-x64-standard.zip` & `offline.zip` + `SHA256SUMS.txt`. *(Dual-ZIP `-Variant standard|offline`, `CHANGELOG.md`, dan `LICENSE` kini sudah tersedia.)*
 
 ---
 
@@ -92,8 +92,8 @@ Dokumen ini adalah rencana implementasi bertahap (*step-by-step*) untuk **Rust P
 - [x] **T3-01** Implementasi `security.db` (`scan_history`, `findings`, `assessment_projects`, `scope_rules`, `audit_logs`).
 - [x] **T3-02** Implementasi **Scope & Authorization Guard**: Target Allowlist, Authorization Registry, Preflight Validation, dan larangan perluasan scope via redirect (`RB-08-002`, `RB-08-003`, `RPB-DOC-07 §5`).
 - [x] **T3-03** Implementasi **Scan Orchestrator & Safety Controls**: Rate Limit Controller, Timeout, Stop Conditions, Audit Logger, dan tombol **Stop** (`RB-08-018`, `RB-08-019`, `RB-08-020`).
-- [ ] **T3-04** Implementasi modul **Active Assessment** terotorisasi (`ST-A01`–`ST-A10`), Evidence Collector (dengan redaction), Risk/Confidence Evaluator, dan Report Generator (HTML/JSON/Markdown/PDF) (`RB-08`).
-- [ ] **T3-05** Implementasi **Network Intelligence Center**: latency, jitter, packet loss, DNS diagnostics, proxy/VPN health, dan leak detection (`RB-09`).
+- [ ] **T3-04** Implementasi modul **Active Assessment** terotorisasi (`ST-A01`–`ST-A10`), Evidence Collector (dengan redaction), Risk/Confidence Evaluator, dan Report Generator (HTML/JSON/Markdown/PDF) (`RB-08`). *(Fondasi `AssessmentReport`, `compute_risk_score`, `render_json`/`render_markdown`/`render_html` XSS-safe & redaction sudah siap di `crates/rpb-security/src/report.rs`; modul probe aktif `ST-A01`–`ST-A10` & ekspor PDF masih pending.)*
+- [ ] **T3-05** Implementasi **Network Intelligence Center**: latency, jitter, packet loss, DNS diagnostics, proxy/VPN health, dan leak detection (`RB-09`). *(Helper statistik `compute_latency_stats` siap di `crates/rpb-security/src/network.rs`; live probes & UI panel masih pending.)*
 
 ---
 
@@ -125,7 +125,7 @@ Dokumen ini adalah rencana implementasi bertahap (*step-by-step*) untuk **Rust P
 - [ ] **T6-01** Tingkatkan **Download & File Intelligence**: pause/resume, queue, metadata, hash check, reputasi file, tanpa eksekusi otomatis (`RB-13`).
 - [ ] **T6-02** Implementasi **Location & Weather Intelligence** (bedakan OS location, IP location, dan VPN exit; tampilkan timestamp cache saat offline) (`RB-14`).
 - [x] **T6-03** Implementasi **Productivity Organizer** di `workspace.db`: Notes, Tasks, Calendar, Reminders lokal, Reading List, Quick Capture (`RB-15`). *(Notes & Tasks CRUD penuh kini terpasang di `rpb-storage`, IPC, & `WorkspacePanel`; Calendar/Reminders/Reading List masih pending.)*
-- [ ] **T6-04** Lengkapi **Experience & Accessibility**: Custom Themes, Keyboard Shortcut Manager, Split View (`RB-02-004`), Accessibility audit, dan UI density (`RB-19`).
+- [ ] **T6-04** Lengkapi **Experience & Accessibility**: Custom Themes, Keyboard Shortcut Manager, Split View (`RB-02-004`), Accessibility audit, dan UI density (`RB-19`). *(3 tema, densitas `Comfortable`/`Compact`, daftar shortcut & binding `Ctrl+K/T/W/L/Shift+P` + unit test sudah selesai; Split View & audit A11y masih pending.)*
 
 ---
 
@@ -143,6 +143,6 @@ Dokumen ini adalah rencana implementasi bertahap (*step-by-step*) untuk **Rust P
 **Cakupan Modul:** `RB-20` (Experimental Features) & Rilis `1.0.0`.
 
 - [ ] **T8-01** Implementasi fitur eksperimental terisolasi (*opt-in*): Personal Internet Map, Knowledge Visualization, Website Time Machine, Visual Browser Agent (`RB-20`).
-- [ ] **T8-02** Implementasi **Portable Self-Update Mechanism** (verifikasi SHA-256, backup pra-update, atomic replace tanpa menyentuh `data/`/`config/`) (`RPB-DOC-14`).
+- [ ] **T8-02** Implementasi **Portable Self-Update Mechanism** (verifikasi SHA-256, backup pra-update, atomic replace tanpa menyentuh `data/`/`config/`) (`RPB-DOC-14`). *(Skrip `packaging/apply-portable-update.ps1` dengan verifikasi SHA-256, backup pra-update & penggantian selektif sudah siap; uji rollback otomatis & UI pengecekan update masih pending.)*
 - [ ] **T8-03** Audit keamanan menyeluruh (`cargo audit`, `npm audit`, penetration & leak testing, uji mesin bersih Windows 10/11 & USB) menuju rilis **`1.0.0`**.
 
